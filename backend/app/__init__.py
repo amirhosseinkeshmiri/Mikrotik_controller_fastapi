@@ -1,0 +1,2 @@
+"""MikroTik HotSpot Manager backend."""
+
