@@ -1,46 +1,60 @@
 # MikroTik HotSpot Manager
 
-Phase 0 provides the FastAPI/SQLite backend foundation, a minimal Next.js frontend, and a safe MikroTik RouterOS REST connectivity check.
+FastAPI/SQLite backend and Next.js frontend for managing a MikroTik HotSpot. The main application destinations are Dashboard (`/`) and Users (`/users`); administrator authentication is an in-place gate rather than a separate navigation route.
 
 ## Requirements
 
 - Python 3.11+
 - Node.js 20.9+
-- A RouterOS account permitted to read `/rest/system/resource`
+- A dedicated RouterOS REST account restricted to the backend host
 
-## Backend
+## Backend development
 
 ```bash
 cd backend
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-On Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1`.
+Set `ADMIN_PASSWORD_HASH` to an Argon2 hash, not a plaintext password. `MIKROTIK_VERIFY_SSL` defaults to `true`. Development may start without production credentials, but login will reject all credentials until an administrator hash is configured. Keep `.env` private.
 
-Edit `backend/.env` with the router address and the dedicated API account credentials. Keep that file private.
-
-## Frontend
+## Frontend development
 
 ```bash
 cd frontend
-npm install
+npm ci
 cp .env.example .env.local
 npm run dev
 ```
 
-## Local URLs
+The API client uses credentialed HttpOnly-cookie sessions and keeps the CSRF value only in memory. Passwords and tokens are not stored in browser storage.
 
-- Frontend: http://localhost:3000
-- Backend: http://localhost:8000
-- Health: http://localhost:8000/api/health
-- Swagger: http://localhost:8000/docs
+## Local endpoints
 
-If the router is unavailable, the health endpoint remains healthy and reports `"mikrotik": "disconnected"`.
+- Frontend: `http://localhost:3000`
+- Backend: `http://localhost:8000`
+- Liveness: `GET /api/health`
+- Readiness: `GET /api/readiness`
+- Development API docs: `http://localhost:8000/docs`
 
-## MikroTik HotSpot Setup
+Liveness does not contact the router. Readiness reports database and router condition without credentials or other secrets. API documentation is disabled in production.
 
-The backup-first Phase 1 RouterOS setup and verification procedure is documented in [docs/mikrotik-hotspot-setup.md](docs/mikrotik-hotspot-setup.md). Do not apply it until the router topology and recovery path have been verified.
+## Production and recovery
+
+See [docs/production-deployment.md](docs/production-deployment.md) for systemd/Nginx/TLS examples, security controls, least-privilege RouterOS setup, backups, rollback, and incident recovery. Production environment placeholders are in [`.env.production.example`](.env.production.example).
+
+SQLite backup and restore tools:
+
+```bash
+python scripts/backup_sqlite.py SOURCE.db NEW_BACKUP.db
+python scripts/restore_sqlite.py BACKUP.db NEW_DATABASE.db
+```
+
+Both commands verify database integrity and refuse to overwrite an existing destination.
+
+## RouterOS setup
+
+The backup-first RouterOS setup and verification procedure is documented in [docs/mikrotik-hotspot-setup.md](docs/mikrotik-hotspot-setup.md). Do not apply it until topology, TLS trust, least privilege, source-IP restrictions, and recovery have been verified on the actual router.

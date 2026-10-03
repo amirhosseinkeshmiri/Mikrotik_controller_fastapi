@@ -1,0 +1,24 @@
+[Unit]
+Description=MikroTik HotSpot Manager frontend
+After=network-online.target mikrotik-hotspot-backend.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mikrotik-hotspot
+Group=mikrotik-hotspot
+WorkingDirectory=/opt/mikrotik-hotspot/frontend
+Environment=NODE_ENV=production
+Environment=HOSTNAME=127.0.0.1
+Environment=PORT=3000
+EnvironmentFile=-/etc/mikrotik-hotspot/frontend.env
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

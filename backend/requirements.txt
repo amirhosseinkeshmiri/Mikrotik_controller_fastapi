@@ -5,4 +5,5 @@ pydantic>=2.10,<3.0
 pydantic-settings>=2.7,<3.0
 httpx>=0.28,<1.0
 apscheduler>=3.11,<4.0
+argon2-cffi>=25.1,<26.0
 
