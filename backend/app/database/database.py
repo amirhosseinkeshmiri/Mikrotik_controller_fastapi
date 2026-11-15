@@ -1,7 +1,8 @@
 from collections.abc import Generator
+from typing import Any
 
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Connection
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -12,12 +13,33 @@ class Base(DeclarativeBase):
 
 
 settings = get_settings()
-connect_args = (
-    {"check_same_thread": False, "timeout": 30}
-    if settings.database_url.startswith("sqlite")
-    else {}
-)
-engine = create_engine(settings.database_url, connect_args=connect_args)
+
+
+def _configure_sqlite_connection(
+    dbapi_connection: Any, _connection_record: Any
+) -> None:
+    """Apply connection-local SQLite integrity settings."""
+
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+    finally:
+        cursor.close()
+
+
+def _create_engine(database_url: str) -> Engine:
+    connect_args = (
+        {"check_same_thread": False, "timeout": 30}
+        if database_url.startswith("sqlite")
+        else {}
+    )
+    application_engine = create_engine(database_url, connect_args=connect_args)
+    if application_engine.dialect.name == "sqlite":
+        event.listen(application_engine, "connect", _configure_sqlite_connection)
+    return application_engine
+
+
+engine = _create_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
@@ -85,6 +107,14 @@ def initialize_database() -> None:
         return
 
     with engine.connect() as connection:
+        # WAL is persistent for file databases and permits readers while the single
+        # application worker writes. In-memory SQLite has no durable WAL mode.
+        if engine.url.database not in (None, "", ":memory:"):
+            journal_mode = connection.exec_driver_sql("PRAGMA journal_mode=WAL").scalar()
+            if str(journal_mode).lower() != "wal":
+                raise RuntimeError(
+                    f"SQLite WAL mode is unavailable (journal_mode={journal_mode!r})"
+                )
         # SQLite's schema checks and ALTER statements must share one exclusive
         # transaction; otherwise two app workers can both observe a missing column.
         connection.exec_driver_sql("BEGIN EXCLUSIVE")

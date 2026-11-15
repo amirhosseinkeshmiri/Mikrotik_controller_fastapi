@@ -1,7 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import database
@@ -99,3 +101,49 @@ def test_initialize_database_is_repeatable_and_safe_under_concurrent_startup(
             text("SELECT version FROM schema_migrations ORDER BY version")
         ).scalars().all()
     assert versions == [1, 2, 3]
+
+
+def test_application_sqlite_connections_enforce_foreign_keys(tmp_path) -> None:
+    engine = database._create_engine(f"sqlite:///{tmp_path / 'foreign-keys.db'}")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE parents (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql(
+            "CREATE TABLE children ("
+            "id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL "
+            "REFERENCES parents(id))"
+        )
+
+    with engine.begin() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+        with pytest.raises(IntegrityError):
+            connection.exec_driver_sql(
+                "INSERT INTO children(id, parent_id) VALUES (1, 999)"
+            )
+
+    engine.dispose()
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+
+
+def test_initialize_database_enables_wal_for_file_database(
+    tmp_path, monkeypatch
+) -> None:
+    engine = database._create_engine(f"sqlite:///{tmp_path / 'wal.db'}")
+    monkeypatch.setattr(database, "engine", engine)
+
+    database.initialize_database()
+
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA journal_mode").scalar_one() == "wal"
+
+
+def test_initialize_database_keeps_memory_journal_for_memory_database(
+    monkeypatch,
+) -> None:
+    engine = database._create_engine("sqlite:///:memory:")
+    monkeypatch.setattr(database, "engine", engine)
+
+    database.initialize_database()
+
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA journal_mode").scalar_one() == "memory"
