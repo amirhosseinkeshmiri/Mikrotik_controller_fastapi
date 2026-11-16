@@ -47,6 +47,9 @@ Liveness does not contact the router. Readiness reports database and router cond
 For a persistent, one-worker Ubuntu workstation setup, see
 [docs/local-workstation-deployment.md](docs/local-workstation-deployment.md).
 
+For Docker Compose deployment with the existing PostgreSQL container, see
+[docs/DEPLOY_UBUNTU.md](docs/DEPLOY_UBUNTU.md).
+
 See [docs/production-deployment.md](docs/production-deployment.md) for systemd/Nginx/TLS examples, security controls, least-privilege RouterOS setup, backups, rollback, and incident recovery. Production environment placeholders are in [`.env.production.example`](.env.production.example).
 
 SQLite backup and restore tools:

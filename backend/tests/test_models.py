@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, inspect, select, text
@@ -147,3 +148,15 @@ def test_initialize_database_keeps_memory_journal_for_memory_database(
 
     with engine.connect() as connection:
         assert connection.exec_driver_sql("PRAGMA journal_mode").scalar_one() == "memory"
+
+
+def test_initialize_database_leaves_non_sqlite_schema_to_alembic(monkeypatch) -> None:
+    class NonSqliteEngine:
+        dialect = SimpleNamespace(name="postgresql")
+
+        def begin(self):
+            raise AssertionError("application startup must not run PostgreSQL DDL")
+
+    monkeypatch.setattr(database, "engine", NonSqliteEngine())
+
+    database.initialize_database()

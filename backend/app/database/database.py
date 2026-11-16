@@ -1,8 +1,11 @@
 from collections.abc import Generator
+from threading import Lock
+from time import monotonic, sleep
 from typing import Any
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -13,6 +16,7 @@ class Base(DeclarativeBase):
 
 
 settings = get_settings()
+_sqlite_wal_lock = Lock()
 
 
 def _configure_sqlite_connection(
@@ -41,6 +45,32 @@ def _create_engine(database_url: str) -> Engine:
 
 engine = _create_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def _enable_sqlite_wal(connection: Connection, timeout_seconds: float = 30) -> None:
+    """Enable WAL with bounded retries during concurrent process startup."""
+
+    deadline = monotonic() + timeout_seconds
+    with _sqlite_wal_lock:
+        while True:
+            current_mode = connection.exec_driver_sql("PRAGMA journal_mode").scalar()
+            if str(current_mode).lower() == "wal":
+                return
+            try:
+                journal_mode = connection.exec_driver_sql(
+                    "PRAGMA journal_mode=WAL"
+                ).scalar()
+            except OperationalError as exc:
+                connection.rollback()
+                if "locked" not in str(exc).lower() or monotonic() >= deadline:
+                    raise
+                sleep(0.1)
+                continue
+            if str(journal_mode).lower() != "wal":
+                raise RuntimeError(
+                    f"SQLite WAL mode is unavailable (journal_mode={journal_mode!r})"
+                )
+            return
 
 
 def _column_names(connection: Connection, table: str) -> set[str]:
@@ -97,24 +127,23 @@ _SQLITE_MIGRATIONS = (
 
 
 def initialize_database() -> None:
-    """Create tables and apply serialized, versioned schema upgrades."""
+    """Create or upgrade a development SQLite database.
+
+    Production databases are managed explicitly with Alembic before the API
+    process starts. Keeping PostgreSQL DDL out of application startup prevents
+    concurrent workers from racing schema changes.
+    """
 
     import app.models  # noqa: F401
 
     if engine.dialect.name != "sqlite":
-        with engine.begin() as connection:
-            Base.metadata.create_all(bind=connection)
         return
 
     with engine.connect() as connection:
         # WAL is persistent for file databases and permits readers while the single
         # application worker writes. In-memory SQLite has no durable WAL mode.
         if engine.url.database not in (None, "", ":memory:"):
-            journal_mode = connection.exec_driver_sql("PRAGMA journal_mode=WAL").scalar()
-            if str(journal_mode).lower() != "wal":
-                raise RuntimeError(
-                    f"SQLite WAL mode is unavailable (journal_mode={journal_mode!r})"
-                )
+            _enable_sqlite_wal(connection)
         # SQLite's schema checks and ALTER statements must share one exclusive
         # transaction; otherwise two app workers can both observe a missing column.
         connection.exec_driver_sql("BEGIN EXCLUSIVE")
