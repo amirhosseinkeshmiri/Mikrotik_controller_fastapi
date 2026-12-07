@@ -1,0 +1,67 @@
+name: Desktop Windows candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: x64
+      - name: Backend checks
+        working-directory: backend
+        env:
+          DATABASE_URL: 'sqlite:///:memory:'
+          USAGE_SNAPSHOT_ENABLED: 'false'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -r requirements-dev.txt 'pyinstaller>=6.14,<7'
+          python -m pip check
+          python -m pytest -q
+          ruff check .
+      - name: Frontend checks and static export
+        working-directory: frontend
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci
+          npm test
+          npm run typecheck
+          npm run lint
+          node scripts/build-desktop.mjs
+      - name: Freeze backend and smoke test
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m PyInstaller --noconfirm --workpath packaging/build --distpath desktop/resources packaging/hotspot-backend.spec
+          python packaging/smoke-desktop.py desktop/resources/hotspot-backend/hotspot-backend.exe
+      - name: Build unsigned x64 installer candidate
+        working-directory: desktop
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci
+          npm run dist:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installers = @(Get-ChildItem dist/*-Setup.exe)
+          if ($installers.Count -ne 1) { throw 'Expected exactly one x64 installer' }
+          $installers | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -Encoding ascii "$($_.FullName).sha256" "$hash  $($_.Name)"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotspot-manager-windows-x64
+          path: |
+            desktop/dist/*-Setup.exe
+            desktop/dist/*-Setup.exe.sha256
+          if-no-files-found: error

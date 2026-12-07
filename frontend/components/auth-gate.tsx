@@ -77,5 +77,5 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  return <AppShell onLogout={signOut}>{children}</AppShell>;
+  return <AppShell onLogout={process.env.NEXT_PUBLIC_DESKTOP === "1" ? undefined : signOut}>{children}</AppShell>;
 }

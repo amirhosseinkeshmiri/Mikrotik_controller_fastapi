@@ -4,6 +4,17 @@
 __pycache__
 *.py[cod]
 *.db
+**/*.sqlite*
+**/*-wal
+**/*-shm
+**/*-journal
+**/*.log
+**/*.pem
+**/*.pfx
+**/*.p12
+data/
+build/
+dist/
 .pytest_cache
 .coverage
 htmlcov

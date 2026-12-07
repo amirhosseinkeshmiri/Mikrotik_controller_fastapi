@@ -1,0 +1,20 @@
+appId: org.mikrotikhotspot.manager.demo
+productName: HotSpot Manager Demo
+files:
+  - main.cjs
+  - preload.cjs
+extraResources:
+  - from: resources/hotspot-backend
+    to: backend
+  - from: ../frontend/out
+    to: frontend
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: HotSpot-Manager-Demo-${version}-x64-Setup.exe
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  deleteAppDataOnUninstall: false

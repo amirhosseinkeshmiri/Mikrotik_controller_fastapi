@@ -6,3 +6,11 @@ out
 coverage
 *.tsbuildinfo
 npm-debug.log*
+**/*.db*
+**/*.sqlite*
+**/*-wal
+**/*-shm
+**/*.log
+**/*.pem
+**/*.pfx
+**/*.p12
