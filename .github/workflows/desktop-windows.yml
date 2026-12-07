@@ -1,6 +1,8 @@
 name: Desktop Windows candidate
 on:
   workflow_dispatch:
+  push:
+    branches: [codex/windows-installer]
 permissions:
   contents: read
 jobs:
