@@ -13,6 +13,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import URL, select
 
@@ -87,6 +88,7 @@ async def run():
     )
     from app.api import dashboard, health, users
     from app.database.database import SessionLocal, engine, initialize_database
+    from app.desktop_connection import router as connection_router
     from app.models.user import User
     from app.security import require_admin
 
@@ -107,6 +109,12 @@ async def run():
             engine.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.interfaces = config.get("interfaces", [])
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(_request, _error):
+        return JSONResponse({"detail": "Check the connection fields."}, status_code=422)
+
     from app.config import get_settings
 
     app.state.settings = get_settings()
@@ -114,6 +122,7 @@ async def run():
     app.dependency_overrides[require_admin] = lambda: {"sub": "desktop"}
     for router in (dashboard.router, users.router, health.router):
         app.include_router(router, prefix="/api")
+    app.include_router(connection_router, prefix="/api")
 
     @app.get("/api/auth/session")
     async def session():
@@ -134,6 +143,8 @@ async def run():
             supplied = request.headers.get("x-desktop-launch", "").encode()
             if not hmac.compare_digest(supplied, token.encode()):
                 return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+            if len(await request.body()) > 100_000:
+                return JSONResponse({"detail": "Request too large"}, status_code=413)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"

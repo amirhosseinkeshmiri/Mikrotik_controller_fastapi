@@ -1,4 +1,5 @@
 import logging
+import ssl
 from typing import Any
 from urllib.parse import quote
 
@@ -81,9 +82,11 @@ class MikroTikService:
         self,
         settings: Settings,
         transport: httpx.AsyncBaseTransport | None = None,
+        tls_context: ssl.SSLContext | None = None,
     ) -> None:
         self._settings = settings
         self._transport = transport
+        self._tls_context = tls_context
 
     @property
     def _base_url(self) -> str:
@@ -96,9 +99,13 @@ class MikroTikService:
             base_url=self._base_url,
             auth=(self._settings.mikrotik_username, self._settings.mikrotik_password),
             timeout=timeout,
-            verify=self._settings.mikrotik_verify_ssl,
+            verify=self._tls_context or self._settings.mikrotik_verify_ssl,
             transport=self._transport,
+            trust_env=self._tls_context is None,
         )
+
+    async def read_rest(self, resource: str, fields: tuple[str, ...]) -> Any:
+        return await self._request("GET", f"/rest{resource}?.proplist={','.join(fields)}")
 
     async def _request(
         self, method: str, path: str, *, json: dict[str, Any] | None = None

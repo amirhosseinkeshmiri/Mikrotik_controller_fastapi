@@ -51,6 +51,8 @@ with tempfile.TemporaryDirectory() as data:
         asset = next((frontend / "_next" / "static").rglob("*.js"))
         verify("/" + asset.relative_to(frontend).as_posix(), 200)
         verify("/api/dashboard", 401)
+        verify("/api/desktop/neighbors", 401)
+        verify("/api/desktop/connect", 401)
         verify("/api/dashboard", 403, {**headers, "Origin": "https://invalid.example"})
         verify("/api/dashboard", 400, {**headers, "Host": "invalid.example"})
         assert json.loads(verify("/api/dashboard", 200, headers))["total_users"] == 0

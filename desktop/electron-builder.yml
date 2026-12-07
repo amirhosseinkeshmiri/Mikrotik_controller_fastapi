@@ -3,6 +3,7 @@ productName: HotSpot Manager Demo
 files:
   - main.cjs
   - preload.cjs
+  - router-vault.cjs
 extraResources:
   - from: resources/hotspot-backend
     to: backend

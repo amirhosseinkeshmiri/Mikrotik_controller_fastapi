@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { AuthGate } from "@/components/auth-gate";
+import { RouterConnection } from "@/components/router-connection";
 
 import "./globals.css";
 
@@ -16,7 +17,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="en">
-      <body><AuthGate>{children}</AuthGate></body>
+      <body>{process.env.NEXT_PUBLIC_DESKTOP === "1"
+        ? <RouterConnection>{children}</RouterConnection>
+        : <AuthGate>{children}</AuthGate>}</body>
     </html>
   );
 }

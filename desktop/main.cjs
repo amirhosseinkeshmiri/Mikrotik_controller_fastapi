@@ -1,10 +1,12 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, session } = require("electron");
+const { app, BrowserWindow, dialog, session, ipcMain, safeStorage } = require("electron");
+const { routerVault } = require("./router-vault.cjs");
 const { spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
+const { networkInterfaces } = require("node:os");
 
 let child;
 let window;
@@ -112,6 +114,9 @@ function launch() {
 
   proc.stdin.write(JSON.stringify({
     token,
+    interfaces: Object.values(networkInterfaces()).flat().filter(
+      (entry) => entry.family === "IPv4" && !entry.internal && entry.cidr,
+    ).map((entry) => entry.cidr),
     data: join(app.getPath("userData"), "demo-data"),
     frontend: app.isPackaged ? join(process.resourcesPath, "frontend") : join(repo, "frontend", "out"),
   }) + "\n");
@@ -120,6 +125,24 @@ function launch() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  ipcMain.handle("desktop:router-vault", (event, action, value) => {
+    if (!window || event.sender !== window.webContents ||
+        event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== window.desktopOrigin) {
+      throw new Error("Unauthorized window");
+    }
+    const vault = routerVault(app.getPath("userData"), safeStorage);
+    if (action === "list") return vault.list();
+    if (action === "load" && Number.isInteger(value) && value >= 0) return vault.load(value);
+    if (action === "save" && value && typeof value === "object" &&
+        Number.isInteger(value.port) && value.port >= 1 && value.port <= 65535 &&
+        ["host", "username", "password", "ca"].every((key) => typeof value[key] === "string") &&
+        JSON.stringify(value).length <= 70000) {
+      const { host, port, username, password, ca } = value;
+      return vault.save({ host, port, username, password, ca });
+    }
+    throw new Error("Invalid vault request");
+  });
   app.on("second-instance", () => {
     if (!window || window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();
