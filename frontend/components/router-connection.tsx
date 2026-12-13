@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
+import { DatabaseSettings } from "@/components/database-settings";
 
 type Neighbor = { address: string; mac: string; identity?: string; version?: string; board?: string; platform?: string };
 type Profile = { host: string; port: number; username: string; password: string; ca: string };
@@ -28,6 +29,7 @@ export function RouterConnection({ children }: { children: ReactNode }) {
   const [finding, setFinding] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [demo, setDemo] = useState(false);
+  const [settings, setSettings] = useState(false);
   const discovery = useRef<AbortController | null>(null);
 
   async function refresh() {
@@ -97,11 +99,17 @@ export function RouterConnection({ children }: { children: ReactNode }) {
     }
   }
 
-  if (demo) return <><button className="button" onClick={() => setDemo(false)}>Leave Demo Mode</button><AuthGate>{children}</AuthGate></>;
+  if (settings) return <DatabaseSettings close={() => setSettings(false)} />;
+  const settingsButton = <button className="button" disabled={busy} onClick={() => {
+    setForm((current) => ({...current, password: ""}));
+    setSettings(true);
+  }}>Settings → Database &amp; Backup</button>;
+  if (demo) return <>{settingsButton}<button className="button" onClick={() => setDemo(false)}>Leave Demo Mode</button><AuthGate>{children}</AuthGate></>;
   return (
     <main className="auth-gate">
       <section className="auth-card" style={{ maxWidth: "64rem", width: "100%" }}>
         <h1>Router Connection</h1>
+        {settingsButton}
         <p>Neighbors are unverified. Connect uses IP-based HTTPS REST.</p>
         <h2>Discovered Routers</h2>
         <button className="button" disabled={finding} onClick={() => void refresh()}>Refresh</button>

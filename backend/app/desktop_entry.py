@@ -17,6 +17,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import URL, select
 
+from app.desktop_backup import before_migration, restore, schema, snapshot, validate
+
 
 class DemoRouter:
     def __init__(self):
@@ -68,8 +70,7 @@ def emit(event, **fields):
     print(json.dumps({"event": event, **fields}), flush=True)
 
 
-async def run():
-    config = json.loads(sys.stdin.readline())
+async def run(config):
     token = config["token"]
     if not re.fullmatch(r"[a-f0-9]{64}", token):
         raise ValueError("Invalid launch configuration")
@@ -94,6 +95,14 @@ async def run():
 
     @asynccontextmanager
     async def lifespan(app):
+        database = data / "desktop-demo.sqlite3"
+        marker = data / "application-version"
+        version = config.get("version")
+        if version and database.exists() and (
+            not marker.exists() or marker.read_text(encoding="utf-8") != version
+        ):
+            snapshot(database, data / "before-upgrade.sqlite3")
+        before_migration(database)
         initialize_database()
         try:
             with SessionLocal() as db:
@@ -104,6 +113,8 @@ async def run():
                         "disabled": not user.active,
                         "profile": f"device-limit-{user.device_limit}",
                     })
+            if version:
+                marker.write_text(version, encoding="utf-8")
             yield
         finally:
             engine.dispose()
@@ -192,7 +203,25 @@ async def run():
 
 def main():
     try:
-        asyncio.run(run())
+        config = json.loads(sys.stdin.readline())
+        operation = config.get("operation")
+        if operation:
+            target = Path(config["data"]) / "desktop-demo.sqlite3"
+            if operation == "info":
+                emit("result", schema=schema(target))
+            elif operation == "snapshot":
+                snapshot(target, config["destination"])
+                emit("result")
+            elif operation == "validate":
+                validate(config["source"])
+                emit("result")
+            elif operation == "restore":
+                restore(config["source"], target, config["safety"])
+                emit("result")
+            else:
+                return 1
+        else:
+            asyncio.run(run(config))
     except Exception:  # noqa: BLE001 - never emit private launch configuration
         emit("error", code="backend-startup")
         return 1

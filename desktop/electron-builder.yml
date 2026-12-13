@@ -4,6 +4,7 @@ files:
   - main.cjs
   - preload.cjs
   - router-vault.cjs
+  - database-backup.cjs
 extraResources:
   - from: resources/hotspot-backend
     to: backend

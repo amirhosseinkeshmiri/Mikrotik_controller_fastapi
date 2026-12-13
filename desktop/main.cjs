@@ -1,6 +1,8 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, session, ipcMain, safeStorage } = require("electron");
+const { app, BrowserWindow, dialog, session, ipcMain, safeStorage, shell } = require("electron");
+const { createBackupManager, profiles } = require("./database-backup.cjs");
+const fs = require("node:fs/promises");
 const { routerVault } = require("./router-vault.cjs");
 const { spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
@@ -13,20 +15,58 @@ let window;
 let quitting = false;
 let stopped = false;
 let failures = 0;
+let maintenance = false;
+let backups;
+let quitPending = false;
 const partition = "desktop-demo";
 
-function launch() {
-  const token = randomBytes(32).toString("hex");
+function spawnBackend() {
   const repo = join(__dirname, "..");
   const command = app.isPackaged
     ? join(process.resourcesPath, "backend", "hotspot-backend.exe")
     : process.env.DESKTOP_PYTHON || (process.platform === "win32" ? "python" : "python3");
   const args = app.isPackaged ? [] : ["-m", "app.desktop_entry"];
-  const proc = spawn(command, args, {
+  return spawn(command, args, {
     cwd: app.isPackaged ? process.resourcesPath : join(repo, "backend"),
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
   });
+}
+
+function dataDirectory() {
+  return join(app.getPath("userData"), "demo-data");
+}
+
+function worker(operation, params) {
+  return new Promise((resolve, reject) => {
+    const proc = spawnBackend();
+    let output = "";
+    const timer = setTimeout(() => proc.kill(), 120000);
+    proc.stderr.resume();
+    proc.stdin.on("error", () => {});
+    proc.stdout.on("data", (chunk) => { output += chunk; });
+    proc.once("error", () => reject(new Error("Could not start database maintenance")));
+    proc.once("close", (code) => {
+      clearTimeout(timer);
+      try {
+        const result = JSON.parse(output.trim());
+        if (code === 0 && result.event === "result") return resolve(result);
+      } catch { /* Report a generic failure without local file details. */ }
+      reject(new Error("Database operation failed. Check archive integrity, schema and disk space."));
+    });
+    proc.stdin.end(JSON.stringify({operation, data: dataDirectory(), ...params}) + "\n");
+  });
+}
+
+async function importedProfiles() {
+  return profiles(JSON.parse(await fs.readFile(join(dataDirectory(), "portable-routers.json"), "utf8")
+    .catch((error) => { if (error.code === "ENOENT") return "[]"; throw error; })));
+}
+
+function launch() {
+  const token = randomBytes(32).toString("hex");
+  const repo = join(__dirname, "..");
+  const proc = spawnBackend();
   child = proc;
   proc.stderr.resume();
   proc.stdin.on("error", () => {});
@@ -48,7 +88,7 @@ function launch() {
   proc.once("close", () => {
     clearTimeout(timer);
     if (child === proc) child = undefined;
-    if (quitting) return;
+    if (quitting || maintenance) return;
     if (window && !window.isDestroyed()) window.hide();
     failures += 1;
     if (failures <= 2) {
@@ -117,7 +157,8 @@ function launch() {
     interfaces: Object.values(networkInterfaces()).flat().filter(
       (entry) => entry.family === "IPv4" && !entry.internal && entry.cidr,
     ).map((entry) => entry.cidr),
-    data: join(app.getPath("userData"), "demo-data"),
+    data: dataDirectory(),
+    version: app.getVersion(),
     frontend: app.isPackaged ? join(process.resourcesPath, "frontend") : join(repo, "frontend", "out"),
   }) + "\n");
 }
@@ -125,15 +166,35 @@ function launch() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  ipcMain.handle("desktop:router-vault", (event, action, value) => {
+  function authorize(event) {
     if (!window || event.sender !== window.webContents ||
         event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== window.desktopOrigin) {
       throw new Error("Unauthorized window");
     }
+  }
+  ipcMain.handle("desktop:database", async (event, action, value) => {
+    authorize(event);
+    try { return await backups.handle(action, value); }
+    catch (error) {
+      if (error.code) throw new Error("File operation failed. Check destination permissions and free space.");
+      throw error;
+    } finally { if (quitPending) app.quit(); }
+  });
+  ipcMain.handle("desktop:router-vault", async (event, action, value) => {
+    authorize(event);
     const vault = routerVault(app.getPath("userData"), safeStorage);
-    if (action === "list") return vault.list();
-    if (action === "load" && Number.isInteger(value) && value >= 0) return vault.load(value);
+    if (action === "list" || action === "load") {
+      const local = vault.list();
+      const portable = (await importedProfiles()).filter((profile) => !local.some((entry) =>
+        entry.host === profile.host && entry.port === profile.port && entry.username === profile.username));
+      if (action === "list") return [...local, ...portable.map(({host, port, username}) => ({host, port, username}))];
+      if (Number.isInteger(value) && value >= 0) {
+        if (value < local.length) return vault.load(value);
+        const profile = portable[value - local.length];
+        return profile ? {...profile, password: ""} : null;
+      }
+    }
     if (action === "save" && value && typeof value === "object" &&
         Number.isInteger(value.port) && value.port >= 1 && value.port <= 65535 &&
         ["host", "username", "password", "ca"].every((key) => typeof value[key] === "string") &&
@@ -150,6 +211,11 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", (event) => {
+    if (backups?.busy()) {
+      event.preventDefault();
+      quitPending = true;
+      return;
+    }
     if (stopped || !child) return;
     event.preventDefault();
     if (quitting) return;
@@ -163,5 +229,30 @@ if (!app.requestSingleInstanceLock()) {
     });
     proc.stdin.end("shutdown\n");
   });
-  app.whenReady().then(launch);
+  app.whenReady().then(() => {
+    backups = createBackupManager({
+      directory: dataDirectory(), dialog, shell, window: () => window, worker,
+      exportProfiles: async () => {
+        const vault = routerVault(app.getPath("userData"), safeStorage);
+        const combined = [...vault.list().map((_, index) => vault.load(index)), ...await importedProfiles()];
+        return [...new Map(combined.reverse().map((p) => [JSON.stringify([p.host, p.port, p.username]), p])).values()].slice(0, 30);
+      },
+      pause: async () => {
+        maintenance = true;
+        const proc = child;
+        if (!proc) return;
+        await new Promise((resolve) => {
+          const timer = setTimeout(() => proc.kill(), 6500);
+          proc.once("close", () => { clearTimeout(timer); resolve(); });
+          proc.stdin.end("shutdown\n");
+        });
+      },
+      resume: () => { maintenance = false; launch(); },
+    });
+    setInterval(() => {
+      if (child && window?.desktopOrigin && !maintenance) void backups.automatic()
+        .catch(() => {}).finally(() => { if (quitPending) app.quit(); });
+    }, 60000).unref();
+    launch();
+  });
 }
