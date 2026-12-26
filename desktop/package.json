@@ -1,12 +1,12 @@
 {
   "name": "mikrotik-hotspot-desktop",
-  "version": "0.1.0",
-  "description": "MikroTik HotSpot Manager desktop prototype",
+  "version": "0.3.0-alpha.1",
+  "description": "MikroTik HotSpot Manager desktop application",
   "private": true,
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "dist:win": "electron-builder --win nsis --x64 --publish never"
+    "dist:win": "node build-win.cjs"
   },
   "devDependencies": {
     "electron": "42.0.0",

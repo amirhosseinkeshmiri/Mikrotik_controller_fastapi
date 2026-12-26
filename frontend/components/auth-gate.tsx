@@ -2,6 +2,7 @@
 
 import { FormEvent, type ReactNode, useEffect, useState } from "react";
 
+import { tr as t } from "@/lib/locale";
 import { AppShell } from "@/components/app-shell";
 import { ApiError, getSession, login, logout } from "@/services/api";
 
@@ -56,7 +57,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (state === "loading") {
-    return <div className="auth-gate"><p role="status">Restoring secure session…</p></div>;
+    return <div className="auth-gate"><p role="status">{t("Restoring secure session…")}</p></div>;
   }
 
   if (state === "anonymous") {
@@ -77,5 +78,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  return <AppShell onLogout={process.env.NEXT_PUBLIC_DESKTOP === "1" ? undefined : signOut}>{children}</AppShell>;
+  if (process.env.NEXT_PUBLIC_DESKTOP === "1") return <>{children}</>;
+  return <AppShell onLogout={signOut}>{children}</AppShell>;
 }

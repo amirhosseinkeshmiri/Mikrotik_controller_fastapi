@@ -1,5 +1,6 @@
 "use client";
 
+import { tr as t } from "@/lib/locale";
 import { useId } from "react";
 
 import { useDialogFocus } from "@/lib/use-dialog-focus";
@@ -40,14 +41,14 @@ export function ConfirmDialog({
         <h2 id={titleId}>{title}</h2>
         <p id={descriptionId}>{description}</p>
         <div className="modal-actions">
-          <button className="button button-ghost" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button className="button button-ghost" onClick={onCancel} disabled={busy}>{t("Cancel")}</button>
           <button
             className={`button ${danger ? "button-danger" : "button-primary"}`}
             onClick={() => void onConfirm()}
             disabled={busy}
             autoFocus
           >
-            {busy ? "Working…" : confirmLabel}
+            {busy ? t("Working…") : confirmLabel}
           </button>
         </div>
       </section>

@@ -1,5 +1,13 @@
 # MikroTik HotSpot Manager
 
+[راهنمای فارسی](README.fa.md) · [Connection diagnostics](docs/TROUBLESHOOTING_FA.md)
+
+## Desktop 0.3.0-alpha.1
+
+The Windows x64 candidate bundles Electron, static Next.js assets, local fonts and a loopback-only FastAPI executable. Use the private Desktop Windows candidate workflow on `codex/windows-installer`. Verify the SHA-256 sidecar before running the unsigned NSIS setup. Keep the same Windows account when upgrading. RouterOS 7 REST is read-only. Demo edits use separate simulated data. History collection for real routers is pending. Validate physical MNDP, firewall consent and upgrades on a test PC.
+
+## Web development
+
 FastAPI/SQLite backend and Next.js frontend for managing a MikroTik HotSpot. The main application destinations are Dashboard (`/`) and Users (`/users`); administrator authentication is an in-place gate rather than a separate navigation route.
 
 ## Requirements

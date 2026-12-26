@@ -1,5 +1,7 @@
 import asyncio
 import ssl
+import sys
+from ipaddress import IPv4Interface
 from typing import Any
 
 import httpx
@@ -88,15 +90,32 @@ def connection_error(error: Exception) -> tuple[str, str]:
     return "unreachable", "Check the address, HTTPS port, www-ssl, firewall and network route."
 
 
+class Adapters(BaseModel):
+    interfaces: list[IPv4Interface] = Field(max_length=128)
+
+
 @router.get("/neighbors")
-async def neighbors(request: Request):
+@router.post("/neighbors")
+async def neighbors(request: Request, adapters: Adapters | None = None):
     if discovery_lock.locked():
         return JSONResponse({"detail": "Discovery already running."}, status_code=409)
     async with discovery_lock:
+        interfaces = [] if adapters is None else adapters.interfaces
+        stats = {"bound": False, "frozen": bool(getattr(sys, "frozen", False))}
+        task = asyncio.create_task(discover_neighbors(interfaces=interfaces, stats=stats))
         try:
-            return {"routers": await discover_neighbors(interfaces=request.app.state.interfaces)}
-        except OSError:
-            return {"routers": [], "warning": "UDP 5678 unavailable. Enter the router address manually."}
+            while not task.done():
+                await asyncio.wait([task], timeout=0.15)
+                if await request.is_disconnected():
+                    return JSONResponse({}, status_code=499)
+            return {"routers": task.result(), "stats": stats}
+        except OSError as exc:
+            stats["error"] = exc.winerror if hasattr(exc, "winerror") else exc.errno
+            return {"routers": [], "stats": stats, "warning": "UDP 5678 unavailable. Enter the router address manually."}
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
 
 
 @router.post("/connect")

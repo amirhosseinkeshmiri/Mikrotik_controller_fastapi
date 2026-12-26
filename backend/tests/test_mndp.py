@@ -69,3 +69,28 @@ async def test_refresh_broadcasts_per_subnet_and_deduplicates(monkeypatch):
     result = await mndp.discover_neighbors(0.01, ["192.0.2.7/24", "bad", "198.51.100.1/32"])
     assert destinations == {("192.0.2.255", 5678), ("255.255.255.255", 5678)}
     assert result == [{"address": "192.0.2.3", "mac": "00:11:22:33:44:55"}]
+
+
+@pytest.mark.asyncio
+async def test_loopback_udp_active_and_passive():
+    # Separate local sender and receiver, never broadcast on the host network.
+    with mndp.socket.socket(mndp.socket.AF_INET, mndp.socket.SOCK_DGRAM) as peer:
+        peer.bind(("127.0.0.1", 0))
+        peer.setblocking(False)
+        with mndp.socket.socket(mndp.socket.AF_INET, mndp.socket.SOCK_DGRAM) as reserve:
+            reserve.bind(("127.0.0.1", 0))
+            port = reserve.getsockname()[1]
+        stats = {}
+        task = asyncio.create_task(mndp.discover_neighbors(
+            0.4, stats=stats, bind="127.0.0.1", port=port, limited="127.0.0.1"))
+        await asyncio.sleep(0.04)
+        address = ("127.0.0.1", port)
+        for mac in ("001122334455", "001122334456"):
+            peer.sendto(b"\0" * 4 + tlv(1, bytes.fromhex(mac)), address)
+        assert len(await task) == 2
+        assert stats["valid"] == 2
+        assert stats["received"] >= 3
+        assert stats["sent"] == ["127.0.0.1"]
+        with pytest.raises(OSError):
+            await mndp.discover_neighbors(0.01, bind="127.0.0.1", port=peer.getsockname()[1],
+                                          limited="127.0.0.1")

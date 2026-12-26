@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, session, ipcMain, safeStorage, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, session, ipcMain, safeStorage, shell } = require("electron");
 const { createBackupManager, profiles } = require("./database-backup.cjs");
 const fs = require("node:fs/promises");
 const { routerVault } = require("./router-vault.cjs");
@@ -8,7 +8,17 @@ const { spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
-const { networkInterfaces } = require("node:os");
+
+const network = require("./network.cjs");
+app.setPath("userData", join(app.getPath("appData"), "HotSpot Manager Demo"));
+const prefsFile = join(app.getPath("userData"), "display.json");
+let prefs = {language: "fa", calendar: "persian", setup: false};
+try {
+  const saved = JSON.parse(require("node:fs").readFileSync(prefsFile, "utf8"));
+  prefs = { language: saved.language === "en" ? "en" : "fa",
+    calendar: saved.calendar === "gregory" ? "gregory" : "persian", setup: saved.setup === true };
+} catch { /* First launch or unreadable preferences. */ }
+const native = (fa, en) => prefs.language === "fa" ? fa : en;
 
 let child;
 let window;
@@ -94,7 +104,7 @@ function launch() {
     if (failures <= 2) {
       setTimeout(() => { if (!quitting) launch(); }, failures * 500);
     } else {
-      dialog.showErrorBox("MikroTik HotSpot Manager", "The local demo backend stopped. Restart the application to retry.");
+      dialog.showErrorBox("MikroTik HotSpot Manager", native("سرویس محلی متوقف شد. برنامه را دوباره باز کنید.", "Local service stopped. Restart the application."));
       app.quit();
     }
   });
@@ -127,12 +137,14 @@ function launch() {
       if (quitting || failed || child !== proc) return;
       if (!window || window.isDestroyed()) {
         window = new BrowserWindow({
-          width: 1200, height: 800, show: false, title: "MikroTik HotSpot Manager (Demo)",
+          width: 1200, height: 800, show: false, title: "MikroTik HotSpot Manager",
           webPreferences: {
             partition, preload: join(__dirname, "preload.cjs"),
             sandbox: true, contextIsolation: true, nodeIntegration: false,
           },
         });
+        window.removeMenu();
+        window.webContents.on('page-title-updated', event => event.preventDefault());
         window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
         const restrict = (event, url) => {
           if (new URL(url).origin !== window.desktopOrigin) event.preventDefault();
@@ -154,9 +166,7 @@ function launch() {
 
   proc.stdin.write(JSON.stringify({
     token,
-    interfaces: Object.values(networkInterfaces()).flat().filter(
-      (entry) => entry.family === "IPv4" && !entry.internal && entry.cidr,
-    ).map((entry) => entry.cidr),
+
     data: dataDirectory(),
     version: app.getVersion(),
     frontend: app.isPackaged ? join(process.resourcesPath, "frontend") : join(repo, "frontend", "out"),
@@ -173,6 +183,46 @@ if (!app.requestSingleInstanceLock()) {
       throw new Error("Unauthorized window");
     }
   }
+  let checking;
+  ipcMain.handle("desktop:network", async (event, action, value) => {
+    authorize(event);
+    if (action === "preferences") return prefs;
+    if (action === "save" && ["fa", "en"].includes(value?.language) &&
+        ["persian", "gregory"].includes(value.calendar) && typeof value.setup === "boolean") {
+      prefs = {language: value.language, calendar: value.calendar, setup: value.setup};
+      await fs.writeFile(prefsFile, JSON.stringify(prefs), { mode: 0o600 });
+      return prefs;
+    }
+    if (action === "cancel") { if (checking) checking.cancel = true; return; }
+    if (action === "local" && !checking && typeof value === "string") {
+      checking = {cancel: false};
+      try { return await network.checkLocal(value, () => checking.cancel || quitting); }
+      finally { checking = undefined; }
+    }
+    if (action === "inspect") return network.inspect();
+    if (action === "firewall" && process.platform === "win32" && app.isPackaged) {
+      const answer = await dialog.showMessageBox(window, {
+        type: "question", buttons: [native("لغو", "Cancel"), native("اجازه می‌دهم", "Allow")],
+        defaultId: 0, cancelId: 0,
+        message: native("با تأیید مدیر ویندوز، دریافت UDP 5678 فقط برای برنامه زیر از زیرشبکه محلی در شبکه خصوصی مجاز شود؟",
+          "Allow inbound UDP 5678 for this executable only on Private networks from LocalSubnet with administrator consent?"),
+        detail: join(process.resourcesPath, "backend", "hotspot-backend.exe"),
+      });
+      if (answer.response !== 1) return false;
+      await network.allowDiscovery(join(process.resourcesPath, "backend", "hotspot-backend.exe"));
+      return true;
+    }
+    if (["copy", "export"].includes(action) && typeof value === "string" && value.length < 65536) {
+      if (action === "copy") { clipboard.writeText(value); return true; }
+      const file = await dialog.showSaveDialog(window, { defaultPath: "MNDP.txt", filters: [{name:"MNDP", extensions:["txt"]}] });
+      if (!file.canceled) {
+        if (!file.filePath.toLowerCase().endsWith(".txt")) throw new Error("TXT required");
+        await fs.writeFile(file.filePath, value, {mode: 0o600, flag:"wx"});
+      }
+      return !file.canceled;
+    }
+    throw new Error("Invalid network request");
+  });
   ipcMain.handle("desktop:database", async (event, action, value) => {
     authorize(event);
     try { return await backups.handle(action, value); }
@@ -231,6 +281,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(() => {
     backups = createBackupManager({
+      native,
       directory: dataDirectory(), dialog, shell, window: () => window, worker,
       exportProfiles: async () => {
         const vault = routerVault(app.getPath("userData"), safeStorage);

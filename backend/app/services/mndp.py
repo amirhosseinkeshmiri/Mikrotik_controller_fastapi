@@ -29,13 +29,17 @@ def parse_neighbor(packet: bytes, address: str) -> dict[str, str] | None:
     return result if "mac" in result else None
 
 
-async def discover_neighbors(seconds: float = 3, interfaces=()) -> list[dict[str, str]]:
+async def discover_neighbors(seconds: float = 6, interfaces=(), *, stats=None, bind="0.0.0.0", port=5678,
+                             limited="255.255.255.255") -> list[dict[str, str]]:
     loop = asyncio.get_running_loop()
     discovered = {}
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
-        listener.bind(("0.0.0.0", 5678))
+        listener.bind((bind, port))
+        if stats is None:
+            stats = {}
+        stats.update(bound=True, sent=[], received=0, valid=0, errors=[])
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        destinations = {"255.255.255.255"}
+        destinations = {limited}
         for cidr in interfaces:
             try:
                 network = IPv4Interface(cidr).network
@@ -43,18 +47,28 @@ async def discover_neighbors(seconds: float = 3, interfaces=()) -> list[dict[str
                     destinations.add(str(network.broadcast_address))
             except ValueError:
                 continue
-        for destination in destinations:
-            try:
-                listener.sendto(b"\0" * 4, (destination, 5678))
-            except OSError:
-                continue
         listener.setblocking(False)
+        for destination in sorted(destinations):
+            try:
+                # MAC-Telnet src/mndp.c: mndp_request, four zero octets.
+                listener.sendto(b"\0" * 4, (destination, port))
+                stats["sent"].append(destination)
+            except OSError as exc:
+                stats["errors"].append([destination, exc.errno])
         try:
             async with asyncio.timeout(seconds):
                 while len(discovered) < 256:
-                    packet, peer = await loop.sock_recvfrom(listener, 4097)
+                    try:
+                        packet, peer = await loop.sock_recvfrom(listener, 65535)
+                    except OSError as exc:
+                        stats["errors"].append(["receive", exc.errno])
+                        if exc.errno not in (10054, 10040) or len(stats["errors"]) > 64:
+                            break
+                        continue
+                    stats["received"] += 1
                     result = parse_neighbor(packet, peer[0])
                     if result:
+                        stats["valid"] += 1
                         discovered[result["mac"]] = result
         except TimeoutError:
             pass

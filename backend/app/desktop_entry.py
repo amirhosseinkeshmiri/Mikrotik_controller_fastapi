@@ -120,7 +120,6 @@ async def run(config):
             engine.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.interfaces = config.get("interfaces", [])
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(_request, _error):
@@ -134,6 +133,16 @@ async def run(config):
     for router in (dashboard.router, users.router, health.router):
         app.include_router(router, prefix="/api")
     app.include_router(connection_router, prefix="/api")
+    # Exercise the actual frozen listener on loopback only in the packaging smoke test.
+    if config.get("loopbackSmoke"):
+        from app.services.mndp import discover_neighbors
+
+        @app.get("/api/desktop/udp-smoke")
+        async def udp_smoke():
+            stats = {}
+            rows = await discover_neighbors(1, bind="127.0.0.1", limited="127.0.0.1",
+                                            port=config["loopbackSmoke"], stats=stats)
+            return {"stats": stats, "count": len(rows)}
 
     @app.get("/api/auth/session")
     async def session():

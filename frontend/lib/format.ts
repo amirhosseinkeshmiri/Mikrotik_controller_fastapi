@@ -1,3 +1,4 @@
+import { tr, num } from "./locale";
 export interface UserFormValues {
   displayName: string;
   username: string;
@@ -27,19 +28,19 @@ export function bytesAsGigabytes(bytes: number): number {
 }
 
 export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (!Number.isFinite(bytes) || bytes <= 0) return num(0)+" "+tr("B");
 
   const units = ["B", "KB", "MB", "GB", "TB"];
   const unitIndex = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const value = bytes / 1024 ** unitIndex;
   const precision = value >= 10 || Number.isInteger(value) ? 0 : 1;
 
-  return `${value.toFixed(precision)} ${units[unitIndex]}`;
+  return `${num(Number(value.toFixed(precision)))} ${tr(units[unitIndex])}`;
 }
 
 export function formatPercentage(value: number): string {
   const bounded = Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0));
-  return `${Math.round(bounded)}%`;
+  return `${num(Math.round(bounded))}%`;
 }
 
 export function userFormToPayload(

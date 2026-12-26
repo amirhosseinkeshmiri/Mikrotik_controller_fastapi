@@ -71,7 +71,7 @@ function preferences(value) {
   return {frequency, retention};
 }
 
-function createBackupManager({directory, dialog, shell, window, worker, pause, resume, exportProfiles}) {
+function createBackupManager({native = (_, en) => en, directory, dialog, shell, window, worker, pause, resume, exportProfiles}) {
   const database = path.join(directory, "desktop-demo.sqlite3");
   const stateFile = path.join(directory, "backup-settings.json");
   const imported = path.join(directory, "portable-routers.json");
@@ -155,7 +155,7 @@ function createBackupManager({directory, dialog, shell, window, worker, pause, r
         if (!["backup", "restore"].includes(action) || typeof value !== "string" || value.length > 1024) {
           throw new Error("Invalid database action");
         }
-        const filters = [{name: "HotSpot portable backup", extensions: ["mhbackup"]}];
+        const filters = [{name: native("نسخه پشتیبان قابل انتقال", "HotSpot portable backup"), extensions: ["mhbackup"]}];
         if (action === "backup") {
           if (settings.destination === defaults.destination) await fs.mkdir(settings.destination, {recursive: true});
           const chosen = await dialog.showSaveDialog(window(), {defaultPath: path.join(settings.destination,
@@ -173,8 +173,8 @@ function createBackupManager({directory, dialog, shell, window, worker, pause, r
           await fs.writeFile(source, archive.sqlite, {mode: 0o600});
           await worker("validate", {source});
           const confirmation = await dialog.showMessageBox(window(), {type: "warning",
-            buttons: ["Cancel", "Restore"], defaultId: 0, cancelId: 0,
-            message: "Replace the local demo database and import router profiles without passwords?",
+            buttons: [native("لغو","Cancel"), native("بازیابی","Restore")], defaultId: 0, cancelId: 0,
+            message: native("پایگاه آزمایشی جایگزین و نمایه‌های بدون رمز وارد شوند؟", "Replace demo data and import profiles without passwords?"),
             detail: "The application will restart its local backend. RouterOS is unaffected."});
           if (confirmation.response !== 1) return;
           paused = true;

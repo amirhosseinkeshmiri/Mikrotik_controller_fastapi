@@ -1,3 +1,4 @@
+import { tr as t } from "@/lib/locale";
 import { formatBytes, formatPercentage } from "@/lib/format";
 import type { HotspotUser } from "@/types/user";
 
@@ -13,33 +14,33 @@ export function UsersTable({ users, onSelect, actions }: UsersTableProps) {
       <table className="data-table">
         <thead>
           <tr>
-            <th scope="col">User</th>
-            <th scope="col">Status</th>
-            <th scope="col">Usage</th>
-            <th scope="col">Devices</th>
-            <th scope="col">Uptime</th>
-            {(onSelect || actions) && <th scope="col"><span className="sr-only">Actions</span></th>}
+            <th scope="col">{t("User")}</th>
+            <th scope="col">{t("Status")}</th>
+            <th scope="col">{t("Usage")}</th>
+            <th scope="col">{t("Devices")}</th>
+            <th scope="col">{t("Uptime")}</th>
+            {(onSelect || actions) && <th scope="col"><span className="sr-only">{t("Actions")}</span></th>}
           </tr>
         </thead>
         <tbody>
           {users.map((user) => (
             <tr key={user.mikrotik_username}>
-              <td data-label="User">
+              <td data-label={t("User")}>
                 <strong>{user.display_name}</strong>
                 <span className="secondary-text">@{user.mikrotik_username}</span>
               </td>
-              <td data-label="Status">
+              <td data-label={t("Status")}>
                 <span className={`status-tag ${user.online ? "status-online" : "status-offline"}`}>
-                  {user.online ? "Online" : "Offline"}
+                  {user.online ? t("Online") : t("Offline")}
                 </span>
-                {!user.active && <span className="status-tag status-disabled">Disabled</span>}
+                {!user.active && <span className="status-tag status-disabled">{t("Disabled")}</span>}
                 {user.sync_status !== "in_sync" && (
-                  <span className="status-tag status-degraded" title={user.sync_error ?? "Router synchronization degraded"}>
-                    Sync degraded
+                  <span className="status-tag status-degraded" title={t("Router synchronization degraded")}>
+                    {t("Sync degraded")}
                   </span>
                 )}
               </td>
-              <td data-label="Usage" className="usage-cell">
+              <td data-label={t("Usage")} className="usage-cell">
                 <div className="usage-label">
                   <span>{formatBytes(user.total_bytes)}</span>
                   <span>{formatPercentage(user.usage_percentage)}</span>
@@ -47,7 +48,7 @@ export function UsersTable({ users, onSelect, actions }: UsersTableProps) {
                 <div
                   className="progress-track"
                   role="progressbar"
-                  aria-label={`${user.display_name} traffic usage`}
+                  aria-label={`${user.display_name} ${t("traffic usage")}`}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.min(100, Math.max(0, user.usage_percentage))}
@@ -55,14 +56,14 @@ export function UsersTable({ users, onSelect, actions }: UsersTableProps) {
                   <span style={{ width: `${Math.min(100, Math.max(0, user.usage_percentage))}%` }} />
                 </div>
               </td>
-              <td data-label="Devices">{user.active_device_count} / {user.device_limit}</td>
-              <td data-label="Uptime">{user.uptime || "—"}</td>
+              <td data-label={t("Devices")}>{user.active_device_count} / {user.device_limit}</td>
+              <td data-label={t("Uptime")}>{user.uptime || "—"}</td>
               {(onSelect || actions) && (
                 <td className="row-actions">
                   {actions?.(user)}
                   {onSelect && (
                     <button className="button button-ghost button-small" onClick={() => onSelect(user)}>
-                      View details
+                      {t("View details")}
                     </button>
                   )}
                 </td>

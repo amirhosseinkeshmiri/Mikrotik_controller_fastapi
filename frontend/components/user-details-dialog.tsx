@@ -1,5 +1,6 @@
 "use client";
 
+import { tr as t, locale } from "@/lib/locale";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Area,
@@ -40,7 +41,7 @@ function normalizeHistory(response: UsageHistoryResponse | UsagePoint[]): UsageP
 function chartLabel(timestamp: string, range: UsageRange): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return timestamp;
-  return new Intl.DateTimeFormat("en-US", range === "today"
+  return new Intl.DateTimeFormat(locale(), range === "today"
     ? { hour: "numeric", minute: "2-digit" }
     : { month: "short", day: "numeric" }).format(date);
 }
@@ -125,7 +126,7 @@ export function UserDetailsDialog({ username, onClose, onChanged }: UserDetailsD
       await Promise.all([loadUser(), loadHistory()]);
       onChanged();
     } catch {
-      setActionError("The action could not be completed. Check the backend connection and try again.");
+      setActionError(t("The action could not be completed. Check the backend connection and try again."));
       setConfirmAction(null);
     } finally {
       setActionBusy(false);
@@ -151,76 +152,76 @@ export function UserDetailsDialog({ username, onClose, onChanged }: UserDetailsD
       >
         <div className="modal-header">
           <div>
-            <p className="eyebrow">User activity</p>
-            <h2 id={titleId}>{user ? `${user.display_name} details` : "User details"}</h2>
+            <p className="eyebrow">{t("User activity")}</p>
+            <h2 id={titleId}>{user ? `${user.display_name} ${t("details")}` : t("User details")}</h2>
           </div>
-          <button className="icon-button" onClick={onClose} aria-label="Close dialog" autoFocus>×</button>
+          <button className="icon-button" onClick={onClose} aria-label={t("Close dialog")} autoFocus>×</button>
         </div>
 
-        {loading && <LoadingPanel label="Loading user details" />}
+        {loading && <LoadingPanel label={t("Loading user details")} />}
         {!loading && error && (
-          <StatePanel title="Could not load user details" description="The user record is currently unavailable." tone="error" action={<button className="button button-secondary" onClick={() => void loadUser()}>Retry</button>} />
+          <StatePanel title={t("Could not load user details")} description={t("The user record is currently unavailable.")} tone="error" action={<button className="button button-secondary" onClick={() => void loadUser()}>{t("Retry")}</button>} />
         )}
 
         {!loading && user && (
           <div className="details-stack">
             <div className="details-hero">
               <div>
-                <span className={`status-tag ${user.online ? "status-online" : "status-offline"}`}>{user.online ? "Online" : "Offline"}</span>
-                {!user.active && <span className="status-tag status-disabled">Disabled</span>}
+                <span className={`status-tag ${user.online ? "status-online" : "status-offline"}`}>{user.online ? t("Online") : t("Offline")}</span>
+                {!user.active && <span className="status-tag status-disabled">{t("Disabled")}</span>}
                 <p className="secondary-text">@{user.mikrotik_username}</p>
               </div>
               <div className="inline-actions">
-                <button className="button button-secondary" onClick={() => setConfirmAction("disconnect")} disabled={!user.online}>Disconnect session</button>
-                <button className="button button-danger-outline" onClick={() => setConfirmAction("reset")}>Reset usage</button>
+                <button className="button button-secondary" onClick={() => setConfirmAction("disconnect")} disabled={!user.online}>{t("Disconnect session")}</button>
+                <button className="button button-danger-outline" onClick={() => setConfirmAction("reset")}>{t("Reset usage")}</button>
               </div>
             </div>
 
             {actionError && <p className="form-error" role="alert">{actionError}</p>}
 
-            <section className="detail-metrics" aria-label="User traffic summary">
-              <div><span>Used</span><strong>{formatBytes(user.total_bytes)}</strong></div>
-              <div><span>Remaining</span><strong>{formatBytes(user.remaining_bytes)}</strong></div>
-              <div><span>Usage</span><strong>{formatPercentage(user.usage_percentage)}</strong></div>
-              <div><span>Uptime</span><strong>{user.uptime || "—"}</strong></div>
+            <section className="detail-metrics" aria-label={t("User traffic summary")}>
+              <div><span>{t("Used")}</span><strong>{formatBytes(user.total_bytes)}</strong></div>
+              <div><span>{t("Remaining")}</span><strong>{formatBytes(user.remaining_bytes)}</strong></div>
+              <div><span>{t("Usage")}</span><strong>{formatPercentage(user.usage_percentage)}</strong></div>
+              <div><span>{t("Uptime")}</span><strong>{user.uptime || "—"}</strong></div>
             </section>
 
             <section className="details-section">
-              <div className="section-heading compact"><div><p className="eyebrow">Connections</p><h3>Active devices</h3></div><span>{user.active_device_count} / {user.device_limit}</span></div>
+              <div className="section-heading compact"><div><p className="eyebrow">{t("Connections")}</p><h3>{t("Active devices")}</h3></div><span>{user.active_device_count} / {user.device_limit}</span></div>
               {user.active_devices?.length ? (
                 <div className="device-grid">
                   {user.active_devices.map((device) => (
                     <article className="device-card" key={device.id}>
-                      <span>{device.address ?? "Address unavailable"}</span>
-                      <strong>{device.mac_address ?? "MAC unavailable"}</strong>
-                      <small>Uptime {device.uptime ?? "—"}</small>
-                      <small>{formatBytes(device.bytes_in)} down / {formatBytes(device.bytes_out)} up</small>
+                      <span>{device.address ?? t("Address unavailable")}</span>
+                      <strong>{device.mac_address ?? t("MAC unavailable")}</strong>
+                      <small>{t("Uptime")} {device.uptime ?? "—"}</small>
+                      <small>{formatBytes(device.bytes_in)} {t("down")} / {formatBytes(device.bytes_out)} {t("up")}</small>
                     </article>
                   ))}
                 </div>
-              ) : <p className="empty-inline">No active devices are connected.</p>}
+              ) : <p className="empty-inline">{t("No active devices are connected.")}</p>}
             </section>
 
             <section className="details-section">
               <div className="section-heading compact">
-                <div><p className="eyebrow">Traffic history</p><h3>Usage over time</h3></div>
-                <div className="segmented-control" aria-label="Usage history range">
+                <div><p className="eyebrow">{t("Traffic history")}</p><h3>{t("Usage over time")}</h3></div>
+                <div className="segmented-control" aria-label={t("Usage history range")}>
                   {(["today", "7d", "30d"] as UsageRange[]).map((value) => (
                     <button key={value} className={range === value ? "active" : ""} onClick={() => {
                       setHistoryLoading(true);
                       setHistoryError(false);
                       setRange(value);
                     }} aria-pressed={range === value}>
-                      {value === "today" ? "Today" : value === "7d" ? "Last 7 days" : "Last 30 days"}
+                      {value === "today" ? t("Today") : value === "7d" ? t("Last 7 days") : t("Last 30 days")}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {historyLoading ? <LoadingPanel label="Loading usage history" /> : historyError ? (
-                <StatePanel title="Usage history unavailable" description="Traffic history could not be loaded for this range." tone="error" action={<button className="button button-secondary" onClick={() => void loadHistory()}>Retry</button>} />
+              {historyLoading ? <LoadingPanel label={t("Loading usage history")} /> : historyError ? (
+                <StatePanel title={t("Usage history unavailable")} description={t("Traffic history could not be loaded for this range.")} tone="error" action={<button className="button button-secondary" onClick={() => void loadHistory()}>{t("Retry")}</button>} />
               ) : history.length ? (
-                <div className="usage-chart" role="img" aria-label={`${user.display_name} traffic history chart`}>
+                <div className="usage-chart" role="img" aria-label={`${user.display_name} ${t("traffic history chart")}`}>
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={chartData} margin={{ top: 16, right: 8, left: 0, bottom: 0 }}>
                       <defs>
@@ -232,12 +233,12 @@ export function UserDetailsDialog({ username, onClose, onChanged }: UserDetailsD
                       <YAxis tickFormatter={(value) => formatBytes(Number(value))} tickLine={false} axisLine={false} width={70} />
                       <Tooltip formatter={(value) => formatBytes(Number(value))} />
                       <Legend />
-                      <Area type="monotone" dataKey="Download" stroke="#0f62fe" fill="url(#downloadFill)" strokeWidth={2} />
-                      <Area type="monotone" dataKey="Upload" stroke="#24a148" fill="url(#uploadFill)" strokeWidth={2} />
+                      <Area type="monotone" name={t("Download")} dataKey="Download" stroke="#0f62fe" fill="url(#downloadFill)" strokeWidth={2} />
+                      <Area type="monotone" name={t("Upload")} dataKey="Upload" stroke="#24a148" fill="url(#uploadFill)" strokeWidth={2} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
-              ) : <p className="empty-inline">No traffic samples are available for this range.</p>}
+              ) : <p className="empty-inline">{t("No traffic samples are available for this range.")}</p>}
             </section>
           </div>
         )}
@@ -245,9 +246,9 @@ export function UserDetailsDialog({ username, onClose, onChanged }: UserDetailsD
 
       {confirmAction && user && (
         <ConfirmDialog
-          title={confirmAction === "disconnect" ? `Disconnect ${user.display_name}?` : `Reset ${user.display_name} usage?`}
-          description={confirmAction === "disconnect" ? "This ends the user's current hotspot session. They can reconnect if the account remains enabled." : "This clears the tracked usage counters for this user. This action cannot be undone."}
-          confirmLabel={confirmAction === "disconnect" ? "Disconnect now" : "Reset usage data"}
+          title={confirmAction === "disconnect" ? `${t("Disconnect")} ${user.display_name}?` : `${t("Reset")} ${user.display_name} ${t("usage")}?`}
+          description={confirmAction === "disconnect" ? t("This ends the user's current hotspot session. They can reconnect if the account remains enabled.") : t("This clears the tracked usage counters for this user. This action cannot be undone.")}
+          confirmLabel={confirmAction === "disconnect" ? t("Disconnect now") : t("Reset usage data")}
           danger
           busy={actionBusy}
           onCancel={() => setConfirmAction(null)}

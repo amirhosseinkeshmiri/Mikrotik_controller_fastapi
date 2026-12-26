@@ -2,6 +2,8 @@
 import json
 import os
 import secrets
+import socket
+import time
 import subprocess
 import sys
 import tempfile
@@ -18,13 +20,16 @@ command = [str(Path(sys.argv[1]).resolve())] if len(sys.argv) > 1 else [
 
 with tempfile.TemporaryDirectory() as data:
     token = secrets.token_hex(32)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as reserve:
+        reserve.bind(("127.0.0.1", 0))
+        port = reserve.getsockname()[1]
     proc = subprocess.Popen(
         command, cwd=root / "backend", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
     )
     try:
         proc.stdin.write(json.dumps({
-            "token": token, "data": data, "frontend": str(frontend),
+            "token": token, "data": data, "loopbackSmoke": port, "frontend": str(frontend),
         }) + "\n")
         proc.stdin.flush()
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -45,6 +50,15 @@ with tempfile.TemporaryDirectory() as data:
                 assert error.code == expected
 
         headers = {"X-Desktop-Launch": token}
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(verify, "/api/desktop/udp-smoke", 200, headers)
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
+                for _ in range(10):
+                    time.sleep(0.06)
+                    peer.sendto(bytes.fromhex("0000000100010006001122334455"), ("127.0.0.1", port))
+            result = json.loads(future.result(timeout=5))
+            assert result["count"] == 1 and result["stats"]["valid"] >= 1
+            assert result["stats"]["sent"] == ["127.0.0.1"]
         assert verify("/", 200)
         assert verify("/users", 200) == verify("/users", 200)
         verify("/missing-page", 404)

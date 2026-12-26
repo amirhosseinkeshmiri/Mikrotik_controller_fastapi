@@ -9,3 +9,7 @@ contextBridge.exposeInMainWorld("desktopRouters", {
   load: (index) => ipcRenderer.invoke("desktop:router-vault", "load", index),
   save: (profile) => ipcRenderer.invoke("desktop:router-vault", "save", profile),
 });
+
+contextBridge.exposeInMainWorld("desktopNetwork", {
+  run: (action, value) => ipcRenderer.invoke("desktop:network", action, value),
+});

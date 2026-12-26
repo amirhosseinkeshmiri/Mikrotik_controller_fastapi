@@ -1,5 +1,6 @@
 "use client";
 
+import { tr as t, locale } from "@/lib/locale";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -10,14 +11,14 @@ import { getDashboard } from "@/services/api";
 import type { DashboardResponse } from "@/types/user";
 
 const summaryCards = (data: DashboardResponse) => [
-  { label: "Total users", value: data.total_users.toLocaleString(), detail: "Configured hotspot accounts" },
-  { label: "Online now", value: data.online_users.toLocaleString(), detail: "Currently connected" },
+  { label: t("Total users"), value: data.total_users.toLocaleString(locale()), detail: t("Configured hotspot accounts") },
+  { label: t("Online now"), value: data.online_users.toLocaleString(locale()), detail: t("Currently connected") },
   {
-    label: "Traffic today",
+    label: t("Traffic today"),
     value: formatBytes(data.traffic_today_bytes),
-    detail: data.traffic_today_complete ? "Combined upload and download" : "Daily traffic is incomplete",
+    detail: data.traffic_today_complete ? t("Combined upload and download") : t("Daily traffic is incomplete"),
   },
-  { label: "All-time traffic", value: formatBytes(data.total_traffic_bytes), detail: "Across all managed users" },
+  { label: t("All-time traffic"), value: formatBytes(data.total_traffic_bytes), detail: t("Across all managed users") },
 ];
 
 const configuredPollInterval = Number(process.env.NEXT_PUBLIC_DASHBOARD_POLL_INTERVAL_MS);
@@ -95,34 +96,34 @@ export function DashboardPage({ pollIntervalMs = DEFAULT_DASHBOARD_POLL_INTERVAL
     <div className="page-stack">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Network overview</p>
-          <h1>Dashboard</h1>
-          <p>Monitor hotspot accounts, sessions, and traffic from one operational view.</p>
+          <p className="eyebrow">{t("Network overview")}</p>
+          <h1>{t("Dashboard")}</h1>
+          <p>{t("Monitor hotspot accounts, sessions, and traffic from one operational view.")}</p>
         </div>
         <div className="inline-actions">
-          {lastUpdated && <span className="secondary-text" role="status">Last updated {lastUpdated.toLocaleTimeString()}</span>}
+          {lastUpdated && <span className="secondary-text" role="status">{t("Last updated")} {lastUpdated.toLocaleTimeString(locale())}</span>}
           <button className="button button-secondary" onClick={refreshNow} disabled={loading || refreshing}>
-            {refreshing ? "Refreshing…" : "Refresh"}
+            {refreshing ? t("Refreshing…") : t("Refresh")}
           </button>
-          <Link className="button button-primary" href="/users">Manage users</Link>
+          <Link className="button button-primary" href="/users">{t("Manage users")}</Link>
         </div>
       </header>
 
-      {loading && <LoadingPanel label="Loading dashboard" />}
+      {loading && <LoadingPanel label={t("Loading dashboard")} />}
 
       {!loading && error && (
         <StatePanel
-          title="Could not load the dashboard"
-          description="The management API is unavailable. Check the backend connection and try again."
+          title={t("Could not load the dashboard")}
+          description={t("The management API is unavailable. Check the backend connection and try again.")}
           tone="error"
-          action={<button className="button button-secondary" onClick={refreshNow}>Retry</button>}
+          action={<button className="button button-secondary" onClick={refreshNow}>{t("Retry")}</button>}
         />
       )}
 
       {!loading && data && (
         <>
-          {refreshError && <p className="form-error" role="alert">Dashboard refresh failed. Showing the latest available data.</p>}
-          <section className="summary-grid" aria-label="Dashboard summary">
+          {refreshError && <p className="form-error" role="alert">{t("Dashboard refresh failed. Showing the latest available data.")}</p>}
+          <section className="summary-grid" aria-label={t("Dashboard summary")}>
             {summaryCards(data).map((card) => (
               <article className="summary-card" key={card.label}>
                 <span>{card.label}</span>
@@ -135,19 +136,19 @@ export function DashboardPage({ pollIntervalMs = DEFAULT_DASHBOARD_POLL_INTERVAL
           <section className="content-section">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">Live activity</p>
-                <h2>Hotspot users</h2>
+                <p className="eyebrow">{t("Live activity")}</p>
+                <h2>{t("Hotspot users")}</h2>
               </div>
-              <Link href="/users" className="text-link">View all users</Link>
+              <Link href="/users" className="text-link">{t("View all users")}</Link>
             </div>
 
             {data.users.length ? (
               <UsersTable users={data.users} />
             ) : (
               <StatePanel
-                title="No hotspot users yet"
-                description="Create the first account to begin tracking connections and traffic."
-                action={<Link className="button button-primary" href="/users">Add your first user</Link>}
+                title={t("No hotspot users yet")}
+                description={t("Create the first account to begin tracking connections and traffic.")}
+                action={<Link className="button button-primary" href="/users">{t("Add your first user")}</Link>}
               />
             )}
           </section>

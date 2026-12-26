@@ -1,6 +1,7 @@
 appId: org.mikrotikhotspot.manager.demo
-productName: HotSpot Manager Demo
+productName: MikroTik HotSpot Manager
 files:
+  - network.cjs
   - main.cjs
   - preload.cjs
   - router-vault.cjs
@@ -10,13 +11,20 @@ extraResources:
     to: backend
   - from: ../frontend/out
     to: frontend
+executableName: MikroTik HotSpot Manager
 win:
   target:
     - target: nsis
       arch: [x64]
-  artifactName: HotSpot-Manager-Demo-${version}-x64-Setup.exe
+  artifactName: MikroTik-HotSpot-Manager-${version}-x64-Setup.exe
 nsis:
+  include: installer.nsh
+  installerLanguages: [en_US, fa_IR]
+  multiLanguageInstaller: true
+  unicode: true
   oneClick: true
+  runAfterFinish: false
+  createDesktopShortcut: true
   perMachine: false
   allowElevation: false
   deleteAppDataOnUninstall: false

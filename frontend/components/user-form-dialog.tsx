@@ -1,5 +1,6 @@
 "use client";
 
+import { tr as t } from "@/lib/locale";
 import { useId, useState } from "react";
 
 import { bytesAsGigabytes, userFormToPayload, type UserFormValues } from "@/lib/format";
@@ -40,7 +41,7 @@ export function UserFormDialog({ mode, user, busy, error, onClose, onSubmit }: U
       : emptyForm,
   );
 
-  const title = mode === "create" ? "Add hotspot user" : `Edit ${user?.display_name ?? "user"}`;
+  const title = mode === "create" ? t("Add hotspot user") : `${t("Edit")} ${user?.display_name ?? "user"}`;
 
   function update<K extends keyof UserFormValues>(key: K, value: UserFormValues[K]) {
     setValues((current) => ({ ...current, [key]: value }));
@@ -53,10 +54,10 @@ export function UserFormDialog({ mode, user, busy, error, onClose, onSubmit }: U
       <section ref={dialogRef} className="modal-card modal-form" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="modal-header">
           <div>
-            <p className="eyebrow">User configuration</p>
+            <p className="eyebrow">{t("User configuration")}</p>
             <h2 id={titleId}>{title}</h2>
           </div>
-          <button className="icon-button" onClick={onClose} disabled={busy} aria-label="Close dialog">×</button>
+          <button className="icon-button" onClick={onClose} disabled={busy} aria-label={t("Close dialog")}>×</button>
         </div>
 
         <form onSubmit={(event) => {
@@ -65,45 +66,45 @@ export function UserFormDialog({ mode, user, busy, error, onClose, onSubmit }: U
         }}>
           <div className="form-grid">
             <label className="field">
-              <span>Display name</span>
+              <span>{t("Display name")}</span>
               <input value={values.displayName} onChange={(event) => update("displayName", event.target.value)} required autoFocus />
             </label>
             <label className="field">
-              <span>Username</span>
+              <span>{t("Username")}</span>
               <input value={values.username} onChange={(event) => update("username", event.target.value)} required disabled={mode === "edit"} autoComplete="username" />
             </label>
             <label className="field field-wide">
-              <span>{mode === "create" ? "Password" : "Password (leave blank to keep current)"}</span>
+              <span>{mode === "create" ? t("Password") : t("Password (leave blank to keep current)")}</span>
               <input
-                aria-label={mode === "create" ? "Password" : "Password (leave blank to keep current)"}
+                aria-label={mode === "create" ? t("Password") : t("Password (leave blank to keep current)")}
                 type="password"
                 value={values.password}
                 onChange={(event) => update("password", event.target.value)}
                 required={mode === "create"}
                 autoComplete="new-password"
               />
-              <small>Passwords are sent only when creating an account or entering a replacement.</small>
+              <small>{t("Passwords are sent only when creating an account or entering a replacement.")}</small>
             </label>
             <label className="field">
-              <span>Traffic limit (GB)</span>
+              <span>{t("Traffic limit (GB)")}</span>
               <input type="number" min="0.1" step="0.1" value={values.trafficLimitGb} onChange={(event) => update("trafficLimitGb", event.target.value)} required />
             </label>
             <label className="field">
-              <span>Device limit</span>
+              <span>{t("Device limit")}</span>
               <input type="number" min="1" step="1" value={values.deviceLimit} onChange={(event) => update("deviceLimit", event.target.value)} required />
             </label>
             <label className="check-field field-wide">
               <input type="checkbox" checked={values.active} onChange={(event) => update("active", event.target.checked)} />
-              <span>Account enabled</span>
+              <span>{t("Account enabled")}</span>
             </label>
           </div>
 
           {error && <p className="form-error" role="alert">{error}</p>}
 
           <div className="modal-actions">
-            <button type="button" className="button button-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="button" className="button button-ghost" onClick={onClose} disabled={busy}>{t("Cancel")}</button>
             <button type="submit" className="button button-primary" disabled={busy}>
-              {busy ? "Saving…" : mode === "create" ? "Create user" : "Save changes"}
+              {busy ? t("Saving…") : mode === "create" ? t("Create user") : t("Save changes")}
             </button>
           </div>
         </form>

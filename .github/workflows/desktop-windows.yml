@@ -52,6 +52,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           npm ci
+          node --test database-backup.test.cjs router-vault.test.cjs network.test.cjs
           npm run dist:win
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installers = @(Get-ChildItem dist/*-Setup.exe)
@@ -59,6 +60,35 @@ jobs:
           $installers | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             Set-Content -Encoding ascii "$($_.FullName).sha256" "$hash  $($_.Name)"
+          }
+      - name: Verify per-user NSIS install, upgrade persistence and Electron window
+        working-directory: desktop
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $data = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'HotSpot Manager Demo'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          Set-Content -Path "$data/upgrade-marker" -Value keep
+          $setup = (Get-ChildItem dist/*-Setup.exe)[0]
+          $target = Join-Path $env:RUNNER_TEMP 'ManagerTest'
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$target" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw 'NSIS install failed' }
+          $exe = Get-ChildItem "$target/*.exe" | Where-Object Name -NotMatch 'Uninstall' | Select-Object -First 1
+          if (!$exe) { throw 'Application missing' }
+          $app = Start-Process $exe.FullName -PassThru
+          try {
+            for ($i=0; $i -lt 60; $i++) {
+              Start-Sleep 1
+              $app.Refresh()
+              if ($app.MainWindowHandle -ne 0) { break }
+              if ($app.HasExited) { throw 'Electron stopped during launch' }
+            }
+            if ($app.MainWindowHandle -eq 0) { throw 'No Electron window' }
+            if (!(Test-Path "$data/demo-data/desktop-demo.sqlite3")) { throw 'Unexpected userData path' }
+            if ((Get-Content "$data/upgrade-marker") -ne 'keep') { throw 'Existing data removed' }
+            if (!$app.CloseMainWindow() -or !$app.WaitForExit(20000)) { throw 'Shutdown failed' }
+            if (Get-Process hotspot-backend -ErrorAction SilentlyContinue) { throw 'Backend still running' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
           }
       - uses: actions/upload-artifact@v4
         with:
