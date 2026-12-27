@@ -1,5 +1,9 @@
 # MikroTik HotSpot Manager — Project Context
 
+This branch develops the native HotSpot user management and usage accounting application. Start with [Phase 01 scope, setup and roadmap](native/ARCHITECTURE.fa.md). The entry point is `native/desktop.py`. Physical discovery and router validation are deferred to Phase 06.
+
+## Historical legacy documentation
+
 ## Desktop baseline · 0.3.0-alpha.1
 
 Windows desktop is the primary target. The analysis below is historical and describes the web/server application. Current entry points are desktop/main.cjs, backend/app/desktop_entry.py and frontend/components/router-connection.tsx. Electron keeps the legacy HotSpot Manager Demo userData directory and demo-data/desktop-demo.sqlite3. Real RouterOS 7 snapshots are read-only and memory-only. Demo CRUD uses a simulator. See README.fa.md and docs/TROUBLESHOOTING_FA.md. Physical discovery, firewall elevation and previous-version upgrade need field validation.

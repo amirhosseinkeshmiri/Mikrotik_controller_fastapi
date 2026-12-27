@@ -1,5 +1,9 @@
 # MikroTik HotSpot Manager
 
+This branch develops the native HotSpot user management and usage accounting application. Start with [Phase 01 scope, setup and roadmap](native/ARCHITECTURE.fa.md). The entry point is `native/desktop.py`. Physical discovery and router validation are deferred to Phase 06.
+
+## Historical legacy documentation
+
 [راهنمای فارسی](README.fa.md) · [Connection diagnostics](docs/TROUBLESHOOTING_FA.md)
 
 ## Desktop 0.3.0-alpha.1
