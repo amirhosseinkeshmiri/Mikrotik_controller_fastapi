@@ -1,0 +1,3 @@
+success
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/actions/runs/52095067851
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/actions/runs/52095067851/artifacts/17970431385
