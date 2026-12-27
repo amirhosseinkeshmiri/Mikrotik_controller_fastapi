@@ -1,4 +1,4 @@
-name: Phase 00 Windows discovery
+name: Phase 01 HotSpot desktop
 on:
   push:
     branches: [v2/native-desktop]
@@ -25,9 +25,9 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
-      - run: python -m pip install -r requirements.txt pyinstaller==6.22.3
+      - run: python -m pip install -r requirements.txt pyinstaller==6.22.3 trustme==1.2.1
       - run: python -m unittest -v
-      - run: python -m PyInstaller --onefile --windowed --name MikroTik-Discovery-Tester-v2-phase00-x64 main.py
+      - run: python -m PyInstaller --onefile --windowed --name HotSpot-Manager-V2-phase01-x64 --add-data "fonts:fonts" --collect-all win32ctypes --collect-all keyring desktop.py
       - run: |
           $exe = Get-Item dist/*.exe
           $p = Start-Process $exe.FullName -ArgumentList '--smoke' -PassThru -Wait
@@ -37,11 +37,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         id: upload
         with:
-          name: discovery-x64
+          name: hotspot-x64
           path: native/dist/
           if-no-files-found: error
   transfer:
-    if: always() && github.event.repository.private && github.ref == 'refs/heads/v2/native-desktop' && contains(github.event.head_commit.message, '[ssh-delivery]')
+    if: always() && github.event.repository.private && github.ref == 'refs/heads/v2/native-desktop' && contains(github.event.head_commit.message, '[ci-result]')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -50,12 +50,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github
-      - if: needs.build.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          name: discovery-x64
-          path: delivery
-      - name: Isolated private SSH delivery
+      - name: Report private CI status over SSH
         env:
           URL: ${{ needs.build.outputs.url }}
           RESULT: ${{ needs.build.result }}
@@ -66,5 +61,5 @@ jobs:
           git add --sparse -f delivery
           git config user.name github-actions
           git config user.email github-actions[bot]@users.noreply.github.com
-          commit=$(git commit-tree "$(git write-tree)" -m "Private Windows build $GITHUB_SHA")
-          git push origin "$commit:refs/heads/builds/phase00-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          commit=$(git commit-tree "$(git write-tree)" -m "Windows build status $GITHUB_SHA")
+          git push origin "$commit:refs/heads/builds/phase01-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

@@ -113,7 +113,10 @@ class Window(QMainWindow):
                 value = row.get(key, "")
                 cell = self.table.item(i, j)
                 if not cell or cell.text() != value:
-                    self.table.setItem(i, j, QTableWidgetItem(value))
+                    item = QTableWidgetItem(value)
+                    if j in (0,1,3,6,7):
+                        item.setData(Qt.TextAlignmentRole, Qt.AlignLeft | Qt.AlignVCenter | Qt.AlignAbsolute)
+                    self.table.setItem(i, j, item)
         self.table.resizeColumnsToContents()
         self.status()
 
