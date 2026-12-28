@@ -1,0 +1,3 @@
+windows=success linux=success
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/actions/runs/52235356945
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/actions/runs/52235356945/artifacts/18025518606
