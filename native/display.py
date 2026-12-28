@@ -111,6 +111,7 @@ def session_cells(s):
 
 
 QUALITY = {
+    "restore": ("مبنای پس از بازیابی", "Post-restore baseline"),
     "baseline": ("فقط مبنا", "Baseline only"),
     "missing": ("شمارنده ناقص", "Missing counters"),
     "identity": ("هویت جدید یا مبهم", "Identity uncertain"),

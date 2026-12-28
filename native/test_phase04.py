@@ -277,13 +277,13 @@ class Ledger(unittest.TestCase):
         ):
             with self.assertRaises(sqlite3.Error):
                 Store(self.base)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 3)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 4)
         self.assertFalse(
             self.db.execute(
                 "SELECT name FROM sqlite_master WHERE name='temp_data'"
             ).fetchall()
         )
-        backup = sqlite3.connect(next(self.base.glob("*.before-v4-*.sqlite3")))
+        backup = sqlite3.connect(next(self.base.glob("*.before-v5-*.sqlite3")))
         try:
             self.assertEqual(
                 backup.execute(
@@ -328,7 +328,7 @@ class Ledger(unittest.TestCase):
             try:
                 self.assertEqual(len(upgraded.profiles()), 1)
                 self.assertEqual(
-                    upgraded.db.execute("PRAGMA user_version").fetchone()[0], 3
+                    upgraded.db.execute("PRAGMA user_version").fetchone()[0], 4
                 )
                 self.assertEqual(len(list(root.glob("*.before-v3-*.sqlite3"))), 1)
             finally:

@@ -28,7 +28,9 @@ from PySide6.QtWidgets import (
 )
 
 from main import Window
-from storage import Store, Vault
+from storage import Store, Vault, data_dir
+from phase05 import Reports, Backups
+import archive
 from transport import ConnectionFailure, Rest, Transport, endpoint
 from users import Users
 from polling import Monitor
@@ -127,11 +129,10 @@ class Desktop(QMainWindow):
             a = self.menuBar().addAction(str(i))
             a.triggered.connect(lambda checked=False, n=i: self.navigate(n))
             self.actions_nav.append(a)
-            if i in (0, 1, 2):
+            if i < 5:
                 self.nav.addAction(a)
                 a.setCheckable(True)
-            elif i in (2, 3, 4):
-                a.setEnabled(False)
+
         self.nav.addSeparator()
         self.nav.addWidget(self.lang)
         self.monitor = Monitor(self)
@@ -189,6 +190,13 @@ class Desktop(QMainWindow):
         self.tabs.addTab(self.discovery, "")
         self.tabs.addTab(self.saved, "")
         self.manager = Manager(self)
+        self.en = bool(self.lang.currentIndex())
+        self.worker = None
+        self.paused = False
+        self.reports = Reports(self)
+        self.backups = Backups(self)
+        self.pages.addWidget(self.reports)
+        self.pages.addWidget(self.backups)
         self.reload()
         self.translate()
         self.navigate(0)
@@ -201,10 +209,14 @@ class Desktop(QMainWindow):
             self.saved.item(self.saved.count() - 1).setData(Qt.UserRole, profile)
 
     def navigate(self, i):
-        if i < 3:
+        if i < 5:
+            if i == 3:
+                self.reports.refresh()
+            if i == 4:
+                self.backups.refresh()
             self.pages.setCurrentIndex(i)
             self.set_state(self.state)
-            for n in range(3):
+            for n in range(5):
                 self.actions_nav[n].setChecked(i == n)
         elif i == 5:
             self.account_settings()
@@ -212,9 +224,9 @@ class Desktop(QMainWindow):
             QMessageBox.information(
                 self,
                 self.actions_nav[6].text(),
-                "Double-click a neighbor or saved profile. HTTPS REST requires RouterOS 7 and a trusted certificate. Review account and session identifiers before confirming changes. ∞ means unlimited and — means unknown or not applicable."
+                "Double-click a neighbor or saved profile. HTTPS REST requires RouterOS 7 and a trusted certificate. Review account and session identifiers before confirming changes. ∞ means unlimited and — means unknown or not applicable.\nReports work offline. Enter YYYY-MM-DD. Custom dates include both days. Only measured intervals entirely inside the selection are summed. Partial means gaps, uncertain includes resets and crossing intervals. Search before CSV or Excel export.\nChoose a destination and apply a schedule. Automatic and safety files are plaintext. Keep encrypted manual backup passwords safe. Restore trusted HSM files only. Confirm metadata, then sign in again. The first reading establishes a new baseline."
                 if self.en
-                else "روی همسایه یا پروفایل دوبار کلیک کنید. اتصال به RouterOS ۷ و گواهی معتبر نیاز دارد. پیش از تأیید تغییر، شناسهٔ حساب و نشست را بررسی کنید. ∞ یعنی نامحدود و — یعنی نامشخص یا نامرتبط.",
+                else "روی همسایه یا پروفایل دوبار کلیک کنید. اتصال به RouterOS ۷ و گواهی معتبر نیاز دارد. پیش از تأیید تغییر، شناسهٔ حساب و نشست را بررسی کنید. ∞ یعنی نامحدود و — یعنی نامشخص یا نامرتبط.\nگزارش آفلاین با تاریخ سال-ماه-روز کار می‌کند. ابتدا و انتهای دلخواه شامل هر دو روز است. فقط اختلاف‌های کاملاً داخل بازه جمع می‌شوند. ناقص یعنی کمبود پوشش و نامطمئن شامل عبور از مرز یا بازنشانی است. پیش از خروجی جستجو کنید.\nمقصد و زمان‌بندی را اعمال کنید. نسخهٔ ایمنی و خودکار بدون رمز است. رمز پشتیبان دستی را حفظ کنید. فقط فایل مطمئن را پس از تطبیق مشخصات بازیابی کنید. دوباره وارد شوید. نخستین خوانش مبنای تازه است.",
             )
 
     def account_settings(self):
@@ -310,6 +322,8 @@ class Desktop(QMainWindow):
         self.discovery.lang.setCurrentIndex(int(self.en))
         self.users.translate(self.en)
         self.sessions.translate(self.en)
+        self.reports.translate()
+        self.backups.translate()
         self.monitor.report()
         self.set_state(self.state)
 
@@ -428,7 +442,7 @@ class Desktop(QMainWindow):
         self.set_state("idle")
 
     def closeEvent(self, event):
-        if self.manager.busy:
+        if self.manager.busy or self.worker or self.paused:
             event.ignore()
             return
         self.discovery.cancel()
@@ -488,11 +502,26 @@ if __name__ == "__main__":
             app.processEvents()
             window.navigate(1)
             window.navigate(2)
+            window.navigate(4)
+            import reports
+
+            reports.export(Path(d) / "smoke.xlsx", [])
+            archive.backup(window.store.path, Path(d) / "smoke.hsm", "smoke")
             window.lang.setCurrentIndex(1)
             window.close()
             sys.exit(int(not getattr(sys, "frozen", False)))
     try:
+        from PySide6.QtCore import QLockFile, QTimer
+
+        data_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+        instance = QLockFile(str(data_dir() / "desktop.lock"))
+        instance.setStaleLockTime(0)
+        if not instance.tryLock(0):
+            raise RuntimeError
+        archive.recover(data_dir() / "hotspot.sqlite3")
         window = Desktop(Store())
+        window.backups.timer.start(60000)
+        QTimer.singleShot(2000, window.backups.tick)
     except Exception:
         QMessageBox.critical(
             None, "HotSpot Manager", "پایگاه داده باز نشد.\nCannot open database."

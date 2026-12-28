@@ -26,6 +26,16 @@ MIGRATIONS = [
         "CREATE UNIQUE INDEX one_write ON operations(router) WHERE outcome='pending'",
     ),
     SCHEMA,
+    (
+        """CREATE TABLE period_keys(id INTEGER PRIMARY KEY, zone TEXT NOT NULL, day TEXT NOT NULL,
+           gregorian TEXT NOT NULL,persian TEXT NOT NULL, UNIQUE(zone,day,gregorian,persian))""",
+        "ALTER TABLE intervals ADD COLUMN bucket INTEGER REFERENCES period_keys",
+        """CREATE VIEW interval_periods AS SELECT i.last,i.first,i.down,i.up,i.quality,
+        coalesce(p.zone,i.zone) AS zone,coalesce(nullif(p.day,''),i.day) AS day,
+        coalesce(nullif(p.gregorian,''),i.gregorian) AS gregorian,
+        coalesce(nullif(p.persian,''),i.persian) AS persian
+        FROM intervals i LEFT JOIN period_keys p ON p.id=i.bucket""",
+    ),
 ]
 
 

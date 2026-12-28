@@ -192,7 +192,11 @@ def apply(db, snap, strict=False):
     if len(incoming) != len(snap.users):
         raise ValueError("duplicate resource")
     events = event_map(db, dev)
-    barriers = {}
+    barriers = (
+        {a[0]: "restore" for a in current.values()}
+        if previous_stream == "restore"
+        else {}
+    )
     changes = {}
     retire = set()
     for op, account, kind, state, requested, target in events:
@@ -210,7 +214,7 @@ def apply(db, snap, strict=False):
     if resumed:
         for resource, (uid, _, _, _) in current.items():
             user = incoming.get(resource)
-            if not user or uid in barriers:
+            if not user or (uid in barriers and barriers[uid] != "restore"):
                 continue
             last_valid = db.execute(
                 """SELECT o.down,o.up,o.uptime FROM observations o
@@ -237,13 +241,15 @@ def apply(db, snap, strict=False):
             db.execute("UPDATE accounts SET closed=? WHERE id=?", (at, account))
             del current[key]
     keys = periods(snap.observed, zone)
+    buckets = {}
     for u in snap.users:
         if u.id in current:
             account = current[u.id][0]
-            db.execute(
-                "UPDATE accounts SET name=?,server=? WHERE id=?",
-                (u.name, u.server, account),
-            )
+            if current[u.id][2:] != (u.name, u.server):
+                db.execute(
+                    "UPDATE accounts SET name=?,server=? WHERE id=?",
+                    (u.name, u.server, account),
+                )
         else:
             prior = db.execute(
                 "SELECT 1 FROM accounts WHERE device=? AND (resource=? OR name=?) LIMIT 1",
@@ -283,7 +289,7 @@ def apply(db, snap, strict=False):
         ).fetchone()
         if not old or old[0] != meta:
             db.execute("INSERT INTO account_history VALUES(?,?,?)", (account, at, meta))
-        observe(db, account, u, at, zone, keys, barriers.get(account), resumed)
+        observe(db, account, u, at, zone, keys, barriers.get(account), resumed, buckets)
     for op, account, kind, state, _, target in events:
         db.execute(
             """UPDATE boundaries SET handled=1, after_id=(SELECT c.latest FROM checkpoints c JOIN accounts a ON c.account=a.id
@@ -300,7 +306,7 @@ class ClockError(ValueError):
     pass
 
 
-def observe(db, account, u, at, zone, keys, boundary, resumed):
+def observe(db, account, u, at, zone, keys, boundary, resumed, buckets):
     row = db.execute(
         """SELECT c.epoch,c.valid,c.latest,c.zone,o.at,o.down,o.up,o.uptime FROM checkpoints c
       LEFT JOIN observations o ON c.valid=o.id WHERE c.account=?""",
@@ -346,15 +352,24 @@ def observe(db, account, u, at, zone, keys, boundary, resumed):
         (account, epoch, at, a, b, run, quality),
     ).lastrowid
     if valid and (complete or boundary):
+        key = (zone, *(k or "" for k in matched))
+        if key not in buckets:
+            db.execute(
+                "INSERT OR IGNORE INTO period_keys(zone,day,gregorian,persian) VALUES (?,?,?,?)",
+                key,
+            )
+            buckets[key] = db.execute(
+                "SELECT id FROM period_keys WHERE zone=? AND day=? AND gregorian=? AND persian=?",
+                key,
+            ).fetchone()[0]
         db.execute(
-            "INSERT INTO intervals VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO intervals(last,first,down,up,quality,zone,bucket) VALUES(?,?,?,?,?,'',?)",
             (
                 obs,
                 valid,
                 *[str(x) if x is not None else None for x in delta],
                 quality,
-                zone,
-                *matched,
+                buckets[key],
             ),
         )
     if boundary:
@@ -392,10 +407,11 @@ def observe(db, account, u, at, zone, keys, boundary, resumed):
                 "SELECT down,up FROM aggregates WHERE account=? AND zone=? AND period=?",
                 (account, zone, key),
             ).fetchone() or (0, 0)
-            db.execute(
-                "INSERT OR REPLACE INTO aggregates VALUES(?,?,?,?,?)",
-                (account, zone, key, str(int(old[0]) + d), str(int(old[1]) + v)),
-            )
+            if (d or v) or old == (0, 0):
+                db.execute(
+                    "INSERT OR REPLACE INTO aggregates VALUES(?,?,?,?,?)",
+                    (account, zone, key, str(int(old[0]) + d), str(int(old[1]) + v)),
+                )
 
 
 def summaries(db, dev, observed, zone):
