@@ -1,4 +1,5 @@
 ERRORS = {
+    "clock": ("ساعت سیستم پیش نرفت", "System clock did not advance"),
     "stale": (
         "هویت روتر تغییر کرد. دوباره متصل شوید.",
         "Router identity changed. Reconnect.",

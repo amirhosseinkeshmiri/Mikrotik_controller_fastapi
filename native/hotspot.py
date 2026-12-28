@@ -173,6 +173,10 @@ def rows(data, key, unique):
         yield r
 
 
+def utc_now():
+    return datetime.now(timezone.utc)
+
+
 def parse(router, data):
     profiles = {
         r["name"]: Profile(
@@ -265,7 +269,7 @@ def parse(router, data):
         )
     return Snapshot(
         router,
-        datetime.now(timezone.utc),
+        utc_now(),
         tuple(users),
         tuple(sessions),
         servers,

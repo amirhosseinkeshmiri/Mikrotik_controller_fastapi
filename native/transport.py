@@ -9,6 +9,7 @@ import ssl
 import socket
 import uuid
 from threading import Event
+import hotspot
 from hotspot import FIELDS, Router, Snapshot, parse
 from typing import Protocol
 
@@ -104,6 +105,7 @@ class Rest:
                 raise ConnectionFailure("response")
             self.token = uuid.uuid4().hex
             self.stream = uuid.uuid4().hex
+            self.last_observed = None
             self.router = Router(host, port, name, client.fingerprint)
             self.client = client
             self._authorization = auth
@@ -124,6 +126,15 @@ class Rest:
         client, auth, token = self.client, self._authorization, self.token
         if not client or not auth:
             raise ConnectionFailure("network")
+        # Do not fabricate timestamps for fast consecutive pre/post checks.
+        # Let a low-resolution clock tick before starting a distinct observation.
+        for _ in range(50):
+            if hotspot.utc_now() != self.last_observed:
+                break
+            if stop.wait(0.001):
+                raise ConnectionFailure("cancel")
+        else:
+            raise ConnectionFailure("clock")
         data = {}
         try:
             for path, fields in FIELDS.items():
@@ -163,7 +174,9 @@ class Rest:
             if stop.is_set():
                 raise ConnectionFailure("cancel")
             self._verify_identity(client, token, {"Authorization": auth})
-            return replace(parse(self.router, data), stream=self.stream)
+            snapshot = replace(parse(self.router, data), stream=self.stream)
+            self.last_observed = snapshot.observed
+            return snapshot
         except TimeoutError:
             raise ConnectionFailure("timeout") from None
         except ssl.SSLError:

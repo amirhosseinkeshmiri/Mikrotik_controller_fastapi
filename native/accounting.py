@@ -89,9 +89,13 @@ def identity(router):
 
 def connect(path):
     db = sqlite3.connect(path, timeout=3)
-    db.execute("PRAGMA foreign_keys=ON")
-    db.execute("PRAGMA synchronous=FULL")
-    return db
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
+        return db
+    except Exception:
+        db.close()
+        raise
 
 
 def ingest(path, snapshot, stop=None):

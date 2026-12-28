@@ -264,6 +264,22 @@ class Writes(unittest.TestCase):
         self.assertEqual(res.snapshot.users[1].profile.name, "staff")
         self.assertEqual(len(self.lab.data["user/profile"]), 2)
 
+    def test_same_tick(self):
+        from datetime import timedelta
+
+        t = self.snap.observed
+        with patch(
+            "hotspot.utc_now",
+            side_effect=[
+                t,
+                t,
+                t + timedelta(milliseconds=15),
+                t + timedelta(milliseconds=30),
+            ],
+        ):
+            snap = self.rest.snapshot(Event())
+        self.assertGreater(snap.observed, t)
+
     def test_ledger_reset_boundary(self):
         import accounting
 

@@ -334,6 +334,16 @@ class Ledger(unittest.TestCase):
             finally:
                 upgraded.db.close()
 
+    def test_connection_setup_closes_on_failure(self):
+        from unittest.mock import Mock
+
+        db = Mock()
+        db.execute.side_effect = sqlite3.DatabaseError("bad header")
+        with patch("accounting.sqlite3.connect", return_value=db):
+            with self.assertRaises(sqlite3.DatabaseError):
+                ac.connect(self.path)
+        db.close.assert_called_once()
+
     def test_corruption(self):
         with tempfile.TemporaryDirectory() as folder:
             p = Path(folder) / "hotspot.sqlite3"
