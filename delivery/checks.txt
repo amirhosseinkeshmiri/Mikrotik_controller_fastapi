@@ -1,0 +1,80 @@
+test_auto_and_backoff (test_phase02.MonitorTests.test_auto_and_backoff) ... ok
+test_details_and_scroll (test_phase02.MonitorTests.test_details_and_scroll) ... ok
+test_selection_filter (test_phase02.MonitorTests.test_selection_filter) ... ok
+test_switch (test_phase02.MonitorTests.test_switch) ... ok
+test_cancel (test_phase02.ReadOnly.test_cancel) ... ok
+test_desktop_https_and_failure (test_phase02.ReadOnly.test_desktop_https_and_failure) ... ok
+test_get_only (test_phase02.ReadOnly.test_get_only) ... ok
+test_partial (test_phase02.ReadOnly.test_partial) ... ok
+test_reject_paths (test_phase03.Inputs.test_reject_paths) ... ok
+test_units (test_phase03.Inputs.test_units) ... ok
+test_access (test_phase03.Writes.test_access) ... ok
+test_active_reset (test_phase03.Writes.test_active_reset) ... ok
+test_assignment_and_unlimited (test_phase03.Writes.test_assignment_and_unlimited) ... ok
+test_block (test_phase03.Writes.test_block) ... ok
+test_block_partial (test_phase03.Writes.test_block_partial) ... ok
+test_cancel_and_duplicate (test_phase03.Writes.test_cancel_and_duplicate) ... ok
+test_changed_during_write (test_phase03.Writes.test_changed_during_write) ... ok
+test_clone (test_phase03.Writes.test_clone) ... ok
+test_create_and_duplicate (test_phase03.Writes.test_create_and_duplicate) ... ok
+test_delete (test_phase03.Writes.test_delete) ... ok
+test_edit_limits (test_phase03.Writes.test_edit_limits) ... ok
+test_external (test_phase03.Writes.test_external) ... ok
+test_gui (test_phase03.Writes.test_gui) ... ok
+test_invalidated_session (test_phase03.Writes.test_invalidated_session) ... ok
+test_ledger_failed_precommit (test_phase03.Writes.test_ledger_failed_precommit) ... ok
+test_ledger_reset_boundary (test_phase03.Writes.test_ledger_reset_boundary) ... ok
+test_lost_reply (test_phase03.Writes.test_lost_reply) ... ok
+test_password (test_phase03.Writes.test_password) ... ok
+test_permission_and_readback (test_phase03.Writes.test_permission_and_readback) ... ok
+test_prewrite_journal_and_router_isolation (test_phase03.Writes.test_prewrite_journal_and_router_isolation) ... ok
+test_profile_failure (test_phase03.Writes.test_profile_failure) ... ok
+test_rename_history_via_https (test_phase03.Writes.test_rename_history_via_https) ... ok
+test_reset (test_phase03.Writes.test_reset) ... ok
+test_session (test_phase03.Writes.test_session) ... ok
+test_timeout_unresolved (test_phase03.Writes.test_timeout_unresolved) ... ok
+test_wrong_router (test_phase03.Writes.test_wrong_router) ... ok
+test_baseline_and_sessions (test_phase04.Ledger.test_baseline_and_sessions) ... ok
+test_cancel (test_phase04.Ledger.test_cancel) ... ok
+test_clock (test_phase04.Ledger.test_clock) ... ok
+test_concurrent_idempotent (test_phase04.Ledger.test_concurrent_idempotent) ... ok
+test_confirmed_rename (test_phase04.Ledger.test_confirmed_rename) ... ok
+test_corruption (test_phase04.Ledger.test_corruption) ... ERROR
+test_crash_pending (test_phase04.Ledger.test_crash_pending) ... ok
+test_decrease (test_phase04.Ledger.test_decrease) ... ok
+test_delete_recreate (test_phase04.Ledger.test_delete_recreate) ... ok
+test_dst (test_phase04.Ledger.test_dst) ... ok
+test_failed_reset (test_phase04.Ledger.test_failed_reset) ... ok
+test_failed_transaction (test_phase04.Ledger.test_failed_transaction) ... ok
+test_gregorian (test_phase04.Ledger.test_gregorian) ... ok
+test_interrupted_migration (test_phase04.Ledger.test_interrupted_migration) ... ok
+test_large (test_phase04.Ledger.test_large) ... ok
+test_large_history (test_phase04.Ledger.test_large_history) ... ok
+test_metadata (test_phase04.Ledger.test_metadata) ... ok
+test_missing_does_not_hide_drop (test_phase04.Ledger.test_missing_does_not_hide_drop) ... ok
+test_no_evidence (test_phase04.Ledger.test_no_evidence) ... ok
+test_nonzero_post_reset (test_phase04.Ledger.test_nonzero_post_reset) ... ok
+test_offline (test_phase04.Ledger.test_offline) ... ok
+test_persian (test_phase04.Ledger.test_persian) ... ok
+test_restart_counter (test_phase04.Ledger.test_restart_counter) ... ok
+test_router_change (test_phase04.Ledger.test_router_change) ... ok
+test_server_and_resource_reuse (test_phase04.Ledger.test_server_and_resource_reuse) ... ok
+test_short_reconnect (test_phase04.Ledger.test_short_reconnect) ... ok
+test_timezone_and_display (test_phase04.Ledger.test_timezone_and_display) ... ok
+test_two_devices_interleaved (test_phase04.Ledger.test_two_devices_interleaved) ... ok
+test_unknown (test_phase04.Ledger.test_unknown) ... ok
+test_unseen_recreation (test_phase04.Ledger.test_unseen_recreation) ... ok
+test_upgrade_v2 (test_phase04.Ledger.test_upgrade_v2) ... ok
+ERROR: test_corruption (test_phase04.Ledger.test_corruption)
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\shutil.py", line 633, in _rmtree_unsafe
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpz0p8zn0j\\hotspot.sqlite3'
+  File "D:\a\Mikrotik_controller_fastapi\Mikrotik_controller_fastapi\native\test_phase04.py", line 338, in test_corruption
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 950, in __exit__
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 954, in cleanup
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 934, in _rmtree
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\shutil.py", line 781, in rmtree
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\shutil.py", line 635, in _rmtree_unsafe
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\tempfile.py", line 909, in onexc
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpz0p8zn0j\\hotspot.sqlite3'
+Ran 89 tests in 17.723s
+FAILED (errors=1)
