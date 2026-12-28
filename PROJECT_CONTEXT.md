@@ -1,10 +1,14 @@
 # MikroTik HotSpot Manager — Project Context
 
-This branch develops the native HotSpot user management and usage accounting application. Start with [Phase 04 scope, setup and roadmap](native/ARCHITECTURE.fa.md). The entry point is `native/desktop.py`. Physical discovery and router validation are deferred to Phase 06.
+This branch develops the native HotSpot user management and usage accounting application. Start with [Phase 05 scope, setup and roadmap](native/ARCHITECTURE.fa.md). The entry point is `native/desktop.py`. Physical discovery and router validation are deferred to Phase 06.
+
+## Native V2 reporting and recovery
+
+Read [Phase 05](native/PHASE05.fa.md) before changing persistence. Reports use interval deltas under a read transaction. The new shared period keys preserve the schema 3 rows. Keep schedule.json local. Never bind imported profiles to existing vault entries. Before opening the database acquire the instance lock and resolve any rollback file. After a restore, rebaseline every device on its next valid observation. Manual HSM files can use AES-256-GCM. The automatic schedule defaults to off and creates plaintext files.
 
 ## Native V2 accounting
 
-The scope is limited to HotSpot accounts and usage. SQLite schema 3 stores observations and integer deltas under device and account generations. Application resets commit the last observation with the operation intent. Never combine active-session traffic with account counters. Never allocate a spanning interval to its final day. Keep earlier generations immutable. Physical validation is outstanding. See [accounting](native/PHASE04.fa.md), [known limits](KNOWN_ISSUES.md) and [phase status](PHASE_STATUS.md).
+The scope is limited to HotSpot accounts and usage. SQLite schema 4 stores observations and integer deltas under device and account generations. Application resets commit the last observation with the operation intent. Never combine active-session traffic with account counters. Never allocate a spanning interval to its final day. Keep earlier generations immutable. Physical validation is outstanding. See [accounting](native/PHASE04.fa.md), [known limits](KNOWN_ISSUES.md) and [phase status](PHASE_STATUS.md).
 
 ## Historical legacy documentation
 

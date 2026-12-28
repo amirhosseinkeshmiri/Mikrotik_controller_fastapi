@@ -1,5 +1,11 @@
 # Changelog
 
+## Native V2 · Phase 05
+
+- Added offline Gregorian and Jalali usage reports with range coverage, searchable account generations, CSV and XLSX.
+- Added portable SQLite snapshots, optional password encryption, verified automatic rotation, recovery after interruption and maintenance.
+- Migrated to schema 4 with shared interval period keys. Retained raw samples and boundaries. See [measurements](native/PHASE05.fa.md).
+
 ## Native V2 · Phase 04
 
 - Added persistent per-account counter epochs, observed byte deltas, UTC checkpoints, separate Gregorian and Persian period totals and coverage indicators.
