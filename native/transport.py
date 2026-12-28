@@ -5,6 +5,7 @@ import json
 import re
 import ssl
 import socket
+import uuid
 from threading import Event
 from hotspot import FIELDS, Router, Snapshot, parse
 from typing import Protocol
@@ -34,6 +35,7 @@ def endpoint(host, port, user):
 
 class Transport(Protocol):
     def open(self, host: str, port: int, user: str, password: str) -> str: ...
+    def mutate(self, token, action, uid, values): ...
     def snapshot(self, stop: Event) -> Snapshot: ...
     def close(self) -> None: ...
 
@@ -47,6 +49,7 @@ class Rest:
         self.context = ssl.create_default_context(cafile=cafile)
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.client = None
+        self.token = None
         self._authorization = None
 
     def open(self, host, port, user, password):
@@ -87,6 +90,7 @@ class Rest:
                 or not name.isprintable()
             ):
                 raise ConnectionFailure("response")
+            self.token = uuid.uuid4().hex
             self.router = Router(host, port, name)
             self.client = client
             self._authorization = auth
@@ -156,6 +160,7 @@ class Rest:
             client.close()
 
     def close(self):
+        self.token = None
         self._authorization = None
         if self.client:
             sock = self.client.sock
@@ -166,3 +171,52 @@ class Rest:
                     pass
             self.client.close()
             self.client = None
+
+    def mutate(self, token, action, uid, values):
+        from changes import route
+
+        method, path, body = route(action, uid, values)
+        client = self.client
+        if not token or token != self.token or not client:
+            raise ConnectionFailure("stale")
+        headers = {
+            "Authorization": self._authorization,
+            "Content-Type": "application/json",
+        }
+        sent = False
+        try:
+            client.request("GET", "/rest/system/identity", headers=headers)
+            response = client.getresponse()
+            if response.status != 200:
+                raise ConnectionFailure(
+                    "permission" if response.status in (401, 403) else "network"
+                )
+            identity = json.loads(response.read(65537))
+            if isinstance(identity, list) and len(identity) == 1:
+                identity = identity[0]
+            if (
+                not isinstance(identity, dict)
+                or identity.get("name") != self.router.identity
+                or token != self.token
+                or self.client is not client
+            ):
+                raise ConnectionFailure("stale")
+            sent = True
+            client.request(
+                method,
+                "/rest/ip/hotspot/" + path,
+                body=json.dumps(body).encode() if body is not None else None,
+                headers=headers,
+            )
+            response = client.getresponse()
+            if response.status in (401, 403):
+                raise ConnectionFailure("permission")
+            if response.status in (400, 404, 405, 409, 422):
+                raise ConnectionFailure("rejected")
+            if not 200 <= response.status < 300:
+                raise ConnectionFailure("uncertain")
+            # RouterOS write replies can contain secrets. Never decode or log them.
+        except (OSError, http.client.HTTPException, ValueError, RecursionError):
+            raise ConnectionFailure("uncertain" if sent else "network") from None
+        finally:
+            client.close()

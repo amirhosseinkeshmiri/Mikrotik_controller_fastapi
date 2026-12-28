@@ -1,4 +1,4 @@
-"""Read-only RouterOS HotSpot domain. None is unknown, never an implicit zero."""
+"""RouterOS HotSpot domain. None is unknown, never an implicit zero."""
 
 import re
 from dataclasses import dataclass
@@ -7,9 +7,9 @@ from enum import Enum
 from collections import defaultdict
 
 FIELDS = {
-    "user": ".id,name,server,profile,dynamic,disabled,address,mac-address,bytes-in,bytes-out,limit-bytes-in,limit-bytes-out,limit-bytes-total,limit-uptime",
-    "active": ".id,user,server,address,mac-address,uptime,idle-time,session-time-left,bytes-in,bytes-out",
-    "user/profile": "name,rate-limit",
+    "user": ".id,name,comment,uptime,server,profile,dynamic,disabled,address,mac-address,bytes-in,bytes-out,limit-bytes-in,limit-bytes-out,limit-bytes-total,limit-uptime",
+    "active": ".id,user,server,radius,domain,address,mac-address,uptime,idle-time,session-time-left,bytes-in,bytes-out",
+    "user/profile": ".id,name,rate-limit,session-timeout",
     "": "name",
 }
 
@@ -94,6 +94,8 @@ class Limits:
 class Profile:
     name: str
     speed: str | None
+    id: str | None = None
+    timeout: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +109,8 @@ class Session:
     idle: int | None
     left: int | None
     traffic: Counters
+    radius: bool | None = None
+    domain: str | None = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +126,8 @@ class User:
     limits: Limits
     sessions: tuple[Session, ...]
     status: Status
+    comment: str = ""
+    uptime: int | None = None
 
 
 @dataclass(frozen=True)
@@ -131,6 +137,7 @@ class Snapshot:
     users: tuple[User, ...]
     sessions: tuple[Session, ...]
     servers: tuple[str, ...]
+    profiles: tuple[Profile, ...] = ()
 
     @property
     def counts(self):
@@ -160,7 +167,12 @@ def rows(data, key, unique):
 
 def parse(router, data):
     profiles = {
-        r["name"]: Profile(r["name"], field(r, "rate-limit"))
+        r["name"]: Profile(
+            r["name"],
+            field(r, "rate-limit"),
+            field(r, ".id"),
+            field(r, "session-timeout"),
+        )
         for r in rows(data, "user/profile", "name")
     }
     servers = tuple(r["name"] for r in rows(data, "", "name"))
@@ -174,6 +186,10 @@ def parse(router, data):
             field(r, "mac-address"),
             *[duration(r.get(k)) for k in ("uptime", "idle-time", "session-time-left")],
             Counters.read(r),
+            {"true": True, "false": False, "yes": True, "no": False}.get(
+                str(r.get("radius")).lower()
+            ),
+            field(r, "domain"),
         )
         sessions.append(s)
     users = []
@@ -188,6 +204,8 @@ def parse(router, data):
     matches = defaultdict(list)
     ambiguous = set()
     for s in sessions:
+        if s.radius or s.domain:
+            continue
         options = [
             (uid, server)
             for uid, server in candidates.get(s.user, ())
@@ -233,8 +251,15 @@ def parse(router, data):
                 limits,
                 active,
                 status,
+                field(r, "comment") or "",
+                duration(r.get("uptime")),
             )
         )
     return Snapshot(
-        router, datetime.now(timezone.utc), tuple(users), tuple(sessions), servers
+        router,
+        datetime.now(timezone.utc),
+        tuple(users),
+        tuple(sessions),
+        servers,
+        tuple(profiles.values()),
     )

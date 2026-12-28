@@ -44,7 +44,7 @@ class Users(QWidget):
         layout = QVBoxLayout(self)
         self.bar = QToolBar()
         layout.addWidget(self.bar)
-        self.actions_list = [self.bar.addAction(str(i)) for i in range(8)]
+        self.actions_list = [self.bar.addAction(str(i)) for i in range(9)]
         for a in self.actions_list:
             a.setEnabled(False)
         self.search = QLineEdit()
@@ -56,7 +56,7 @@ class Users(QWidget):
         self.summary = QLabel()
         layout.addWidget(self.summary)
         for i, a in enumerate(self.actions_list):
-            a.setVisible(not sessions or i in (5, 7))
+            a.setVisible(not sessions or i in (5, 8))
         self.bar.addWidget(self.search)
         self.status_action = self.bar.addWidget(self.status)
         self.status_action.setVisible(not sessions)
@@ -93,6 +93,9 @@ class Users(QWidget):
 
     def menu(self, pos):
         menu = QMenu(self)
+        index = self.table.indexAt(pos)
+        if index.isValid():
+            self.table.setCurrentIndex(index)
         menu.addActions(self.actions_list)
         menu.exec(self.table.viewport().mapToGlobal(pos))
         menu.deleteLater()
@@ -256,14 +259,14 @@ class Users(QWidget):
                 self.table.setColumnWidth(i, 300)
             self.table.setColumnWidth(14, 195)
         labels = (
-            "Add|Edit|Delete|Enable|Disable|Disconnect session|Reset usage|Refresh"
+            "Add|Edit|Delete|Enable|Disable|Disconnect session|Reset usage|Disable + disconnect|Refresh"
             if en
-            else "افزودن|ویرایش|حذف|فعال‌سازی|غیرفعال‌سازی|قطع نشست|صفر کردن مصرف|بازخوانی"
+            else "افزودن|ویرایش|حذف|فعال‌سازی|غیرفعال‌سازی|قطع نشست|صفر کردن مصرف|غیرفعال‌سازی و قطع|بازخوانی"
         )
         for a, label in zip(self.actions_list, labels.split("|")):
             a.setText(label)
-            a.setToolTip("Read-only in Phase 02" if en else "فاز ۰۲ فقط خواندنی است")
-        self.actions_list[-1].setToolTip(labels.split("|")[-1])
+            a.setToolTip(label)
+
         self.search.setPlaceholderText("Search users" if en else "جست‌وجوی کاربران")
         index = max(0, self.status.currentIndex())
         self.status.clear()

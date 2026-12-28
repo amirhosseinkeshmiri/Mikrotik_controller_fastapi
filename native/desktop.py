@@ -29,6 +29,7 @@ from storage import Store, Vault
 from transport import ConnectionFailure, Rest, Transport, endpoint
 from users import Users
 from polling import Monitor
+from management import Manager
 from desktop_messages import ERRORS
 
 
@@ -180,6 +181,7 @@ class Desktop(QMainWindow):
         self.saved.itemDoubleClicked.connect(self.load_profile)
         self.tabs.addTab(self.discovery, "")
         self.tabs.addTab(self.saved, "")
+        self.manager = Manager(self)
         self.reload()
         self.translate()
         self.navigate(0)
@@ -203,9 +205,9 @@ class Desktop(QMainWindow):
             QMessageBox.information(
                 self,
                 self.actions_nav[6].text(),
-                "Double-click a neighbor or saved profile. HTTPS REST requires RouterOS 7 and a trusted certificate. Phase 02 shows account and session counters separately. ∞ means unlimited and — means unknown or not applicable."
+                "Double-click a neighbor or saved profile. HTTPS REST requires RouterOS 7 and a trusted certificate. Review account and session identifiers before confirming changes. ∞ means unlimited and — means unknown or not applicable."
                 if self.en
-                else "روی همسایه یا پروفایل دوبار کلیک کنید. اتصال به RouterOS ۷ و گواهی معتبر نیاز دارد. مصرف حساب و نشست جداست. ∞ یعنی نامحدود و — یعنی نامشخص یا نامرتبط.",
+                else "روی همسایه یا پروفایل دوبار کلیک کنید. اتصال به RouterOS ۷ و گواهی معتبر نیاز دارد. پیش از تأیید تغییر، شناسهٔ حساب و نشست را بررسی کنید. ∞ یعنی نامحدود و — یعنی نامشخص یا نامرتبط.",
             )
 
     def change_language(self):
@@ -259,14 +261,16 @@ class Desktop(QMainWindow):
             message += f" · {self.identity} · \u2066{self.host.text()}\u2069"
         if self.warning:
             message += " · " + MESSAGES["vault"][self.en]
-        if self.pages.currentIndex() and self.session:
-            message += " · Read-only" if self.en else " · فقط خواندنی"
+        if self.manager.busy:
+            message += " · Processing…" if self.en else " · در حال بررسی…"
         self.statusBar().showMessage(message)
         idle = not self.job and not self.session
         self.form.setEnabled(idle)
         self.saved.setEnabled(idle)
         for i, b in enumerate(self.buttons):
-            b.setEnabled(bool(self.session) if i == 1 else idle)
+            b.setEnabled(
+                bool(self.session and not self.manager.busy) if i == 1 else idle
+            )
 
     def refresh_neighbors(self):
         if self.discovery.nic.count() and not self.discovery.worker:
@@ -350,6 +354,8 @@ class Desktop(QMainWindow):
             self.monitor.refresh()
 
     def disconnect_router(self):
+        if self.manager.busy:
+            return
         if self.monitor.task:
             self.monitor.task.stop.set()
         if self.session:
@@ -361,6 +367,9 @@ class Desktop(QMainWindow):
         self.set_state("idle")
 
     def closeEvent(self, event):
+        if self.manager.busy:
+            event.ignore()
+            return
         self.discovery.cancel()
         self.disconnect_router()
         if any(not t.wait(150) for t in self.monitor.pending):

@@ -13,7 +13,16 @@ MIGRATIONS = [
            username TEXT NOT NULL, method TEXT NOT NULL, UNIQUE(host,port,username,method))""",
         """CREATE TABLE user_metadata(router_id TEXT NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
            username TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', PRIMARY KEY(router_id,username))""",
-    )
+    ),
+    (
+        """CREATE TABLE operations(
+    id TEXT PRIMARY KEY, router TEXT NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL,
+    started TEXT NOT NULL, finished TEXT, previous TEXT NOT NULL, requested TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK(outcome IN ('pending','successful','partial','failed','uncertain')),
+    error TEXT, observed TEXT, reconciled TEXT)""",
+        "CREATE INDEX operation_target ON operations(router,target,kind)",
+        "CREATE UNIQUE INDEX one_write ON operations(router) WHERE outcome='pending'",
+    ),
 ]
 
 
@@ -31,7 +40,8 @@ class Store:
     def __init__(self, base=None):
         directory = base or data_dir()
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.db = sqlite3.connect(directory / "hotspot.sqlite3")
+        self.path = directory / "hotspot.sqlite3"
+        self.db = sqlite3.connect(self.path)
         try:
             self.db.execute("PRAGMA foreign_keys=ON")
             with self.db:

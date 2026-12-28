@@ -52,6 +52,8 @@ class Monitor(QObject):
             view.actions_list[-1].triggered.connect(self.refresh)
 
     def schedule(self):
+        if self.window.manager.busy:
+            return
         self.timer.stop()
         if (
             self.window.session
@@ -64,6 +66,8 @@ class Monitor(QObject):
             )
 
     def refresh(self):
+        if self.window.manager.busy:
+            return
         if self.task or not self.window.session:
             return
         self.timer.stop()
@@ -145,3 +149,5 @@ class Monitor(QObject):
             view.actions_list[-1].setEnabled(
                 bool(self.window.session and not self.task)
             )
+
+        self.window.manager.update()
