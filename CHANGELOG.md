@@ -1,5 +1,11 @@
 # Changelog
 
+## Native V2 · Phase 03
+
+- Added confirmed HotSpot account changes, session removal, quotas, cumulative uptime and dedicated profile copies.
+- Added SQLite schema 2 with pre-write snapshots and a guard against replaying unresolved resets.
+- Windows and Linux automated tests use local HTTPS fixtures. Physical RouterOS validation remains deferred to Phase 06.
+
 ## 0.3.0-alpha.1
 
 - Persian-first Windows desktop, offline Vazirmatn, English switching and calendar selection.
