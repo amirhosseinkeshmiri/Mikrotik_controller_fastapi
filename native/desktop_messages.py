@@ -1,4 +1,8 @@
 ERRORS = {
+    "stale": (
+        "هویت روتر تغییر کرد. دوباره متصل شوید.",
+        "Router identity changed. Reconnect.",
+    ),
     "permission": ("مجوز خواندن کافی نیست", "Read permission denied"),
     "auth": ("ورود رد شد", "Authentication rejected"),
     "tls": ("اعتبار TLS تأیید نشد", "TLS verification failed"),

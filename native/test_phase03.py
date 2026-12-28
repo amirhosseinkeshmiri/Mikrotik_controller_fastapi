@@ -67,6 +67,8 @@ class Lab(BaseHTTPRequestHandler):
                 data[table].remove(row)
             elif self.command == "PATCH" and not lab.skip:
                 row.update({k: v for k, v in body.items() if k != "password"})
+        if lab.swap:
+            lab.identity = "another-router"
         self.reply(200, {})
 
     do_PATCH = do_PUT = do_DELETE = do_POST = change
@@ -96,6 +98,7 @@ class Writes(unittest.TestCase):
         self.store = Store(Path(self.folder.name))
         self.addCleanup(self.folder.cleanup)
         self.addCleanup(self.store.db.close)
+        self.lab.swap = False
         self.lab.identity = "lab"
         self.lab.calls = []
         self.lab.fail = ""
@@ -306,6 +309,15 @@ class Writes(unittest.TestCase):
         self.lab.fail = ""
         self.lab.skip = True
         self.assertEqual(self.send(Request("disable", self.b)).outcome, "partial")
+
+    def test_changed_during_write(self):
+        self.lab.swap = True
+        result = self.send(Request("reset", self.b))
+        self.assertEqual(result.outcome, "uncertain")
+        self.assertIsNone(result.snapshot)
+        self.assertEqual(len(self.lab.calls), 1)
+        with self.assertRaisesRegex(ConnectionFailure, "stale"):
+            self.rest.snapshot(Event())
 
     def test_wrong_router(self):
         self.lab.identity = "changed"

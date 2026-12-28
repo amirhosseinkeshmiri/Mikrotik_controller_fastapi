@@ -53,7 +53,12 @@ def duration(v):
 
 def field(row, key, required=False):
     v = row.get(key)
-    if isinstance(v, str) and v and len(v) <= 512 and v.isprintable():
+    if (
+        isinstance(v, str)
+        and v
+        and len(v) <= 512
+        and v.replace("\u200c", "").isprintable()
+    ):
         return v
     if required or v not in (None, ""):
         raise ValueError(key)

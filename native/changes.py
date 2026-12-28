@@ -72,7 +72,11 @@ def route(action, uid, values):
         require(values == {"disabled": "false" if action == "enable" else "true"})
     require(values and set(values) <= ALLOWED)
     for k, v in values.items():
-        require(isinstance(v, str) and len(v.encode()) <= 512 and v.isprintable())
+        require(
+            isinstance(v, str)
+            and len(v.encode()) <= 512
+            and v.replace("\u200c", "").isprintable()
+        )
         if k not in ("comment", "password"):
             require(v and v.strip() == v)
         if k == "password":

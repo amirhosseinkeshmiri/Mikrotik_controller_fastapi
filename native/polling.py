@@ -59,7 +59,7 @@ class Monitor(QObject):
             self.window.session
             and not self.task
             and self.auto.isChecked()
-            and self.error not in ("auth", "permission", "tls")
+            and self.error not in ("auth", "permission", "tls", "stale")
         ):
             self.timer.start(
                 1000 * min(3600, self.interval.value() * 2 ** min(5, self.failures))

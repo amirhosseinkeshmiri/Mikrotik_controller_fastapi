@@ -108,7 +108,7 @@ class Rest:
                 client.close()
 
     def snapshot(self, stop):
-        client, auth = self.client, self._authorization
+        client, auth, token = self.client, self._authorization, self.token
         if not client or not auth:
             raise ConnectionFailure("network")
         data = {}
@@ -147,6 +147,9 @@ class Rest:
                     raise ConnectionFailure("response")
                 keys = fields.split(",")
                 data[path] = [{key: r[key] for key in keys if key in r} for r in result]
+            if stop.is_set():
+                raise ConnectionFailure("cancel")
+            self._verify_identity(client, token, {"Authorization": auth})
             return parse(self.router, data)
         except TimeoutError:
             raise ConnectionFailure("timeout") from None
@@ -172,6 +175,24 @@ class Rest:
             self.client.close()
             self.client = None
 
+    def _verify_identity(self, client, token, headers):
+        client.request("GET", "/rest/system/identity", headers=headers)
+        response = client.getresponse()
+        if response.status != 200:
+            raise ConnectionFailure(
+                "permission" if response.status in (401, 403) else "network"
+            )
+        identity = json.loads(response.read(65537))
+        if isinstance(identity, list) and len(identity) == 1:
+            identity = identity[0]
+        if (
+            not isinstance(identity, dict)
+            or identity.get("name") != self.router.identity
+            or token != self.token
+            or self.client is not client
+        ):
+            raise ConnectionFailure("stale")
+
     def mutate(self, token, action, uid, values):
         from changes import route
 
@@ -185,22 +206,7 @@ class Rest:
         }
         sent = False
         try:
-            client.request("GET", "/rest/system/identity", headers=headers)
-            response = client.getresponse()
-            if response.status != 200:
-                raise ConnectionFailure(
-                    "permission" if response.status in (401, 403) else "network"
-                )
-            identity = json.loads(response.read(65537))
-            if isinstance(identity, list) and len(identity) == 1:
-                identity = identity[0]
-            if (
-                not isinstance(identity, dict)
-                or identity.get("name") != self.router.identity
-                or token != self.token
-                or self.client is not client
-            ):
-                raise ConnectionFailure("stale")
+            self._verify_identity(client, token, headers)
             sent = True
             client.request(
                 method,
