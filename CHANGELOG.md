@@ -1,5 +1,11 @@
 # Changelog
 
+## Native V2 · Phase 04
+
+- Added persistent per-account counter epochs, observed byte deltas, UTC checkpoints, separate Gregorian and Persian period totals and coverage indicators.
+- Added transactional journal boundaries, schema 3 migration snapshots and TLS identity continuity checks.
+- Added local timezone and calendar settings. No reporting, export or user-facing backup tools are included.
+
 ## Native V2 · Phase 03
 
 - Added confirmed HotSpot account changes, session removal, quotas, cumulative uptime and dedicated profile copies.

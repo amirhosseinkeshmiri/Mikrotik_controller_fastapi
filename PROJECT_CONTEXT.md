@@ -1,6 +1,10 @@
 # MikroTik HotSpot Manager — Project Context
 
-This branch develops the native HotSpot user management and usage accounting application. Start with [Phase 03 scope, setup and roadmap](native/ARCHITECTURE.fa.md). The entry point is `native/desktop.py`. Physical discovery and router validation are deferred to Phase 06.
+This branch develops the native HotSpot user management and usage accounting application. Start with [Phase 04 scope, setup and roadmap](native/ARCHITECTURE.fa.md). The entry point is `native/desktop.py`. Physical discovery and router validation are deferred to Phase 06.
+
+## Native V2 accounting
+
+The scope is limited to HotSpot accounts and usage. SQLite schema 3 stores observations and integer deltas under device and account generations. Application resets commit the last observation with the operation intent. Never combine active-session traffic with account counters. Never allocate a spanning interval to its final day. Keep earlier generations immutable. Physical validation is outstanding. See [accounting](native/PHASE04.fa.md), [known limits](KNOWN_ISSUES.md) and [phase status](PHASE_STATUS.md).
 
 ## Historical legacy documentation
 
