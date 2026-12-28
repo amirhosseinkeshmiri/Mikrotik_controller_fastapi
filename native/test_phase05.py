@@ -332,3 +332,58 @@ class System(unittest.TestCase):
             time.sleep(0.002)
         self.assertTrue(event.is_set())
         w.close()
+
+    def test_cleanup(self):
+        d = self.p.parent / ".hsm-private-abcd1234"
+        d.mkdir()
+        (d / "inspect.db").touch()
+        (d / "manual.hsm").touch()
+        ar.cleanup(self.p.parent)
+        self.assertEqual(list(d.iterdir()), [d / "manual.hsm"])
+
+    def test_selector(self):
+        self.put()
+        w = Desktop(self.l.store)
+        r = w.reports
+        r.accounts = rp.choices(self.p)[2]
+        r.users()
+        r.user.setCurrentIndex(1)
+        self.assertEqual(r.user.currentData(), 1)
+        w.close()
+
+    def test_exact_day(self):
+        from datetime import datetime, timezone, timedelta
+
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            for n in range(961):
+                ac.apply(
+                    self.db,
+                    replace(
+                        self.l.snap(n, 100 + n),
+                        observed=start + timedelta(seconds=n * 90),
+                    ),
+                )
+        row = self.rows()[0]
+        self.assertEqual((row.quality, row.total), ("exact", 960))
+        self.assertIsNone(
+            rp.report(self.p, None, None, date(2026, 1, 2), date(2026, 1, 3), False)[
+                0
+            ].total
+        )
+
+    def test_post_restore_ui(self):
+        self.l.store.set_language(1)
+        m = ar.backup(self.p, self.f)
+        self.l.store.set_language(0)
+        w = Desktop(self.l.store)
+        w.backups.pause(lambda: ar.restore(self.p, self.f, "", m))
+        until = time.monotonic() + 10
+        while w.worker and time.monotonic() < until:
+            app.processEvents()
+            time.sleep(0.002)
+        self.assertTrue(w.en)
+        self.assertFalse(ar.rollback_file(self.p).exists())
+        self.assertIsNone(w.session)
+        w.close()

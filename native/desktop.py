@@ -518,6 +518,7 @@ if __name__ == "__main__":
         instance.setStaleLockTime(0)
         if not instance.tryLock(0):
             raise RuntimeError
+        archive.cleanup(data_dir())
         archive.recover(data_dir() / "hotspot.sqlite3")
         window = Desktop(Store())
         window.backups.timer.start(60000)

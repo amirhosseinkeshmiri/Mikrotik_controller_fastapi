@@ -3,6 +3,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from PySide6.QtCore import (
+    QAbstractListModel,
     QAbstractTableModel,
     QModelIndex,
     Qt,
@@ -182,10 +183,39 @@ class Model(QAbstractTableModel):
         self.endResetModel()
 
 
+class AccountList(QAbstractListModel):
+    def __init__(self, page):
+        super().__init__(page)
+        self.page = page
+        self.items = []
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else 1 + len(self.items)
+
+    def data(self, index, role):
+        if not index.isValid():
+            return
+        if index.row() == 0:
+            if role == Qt.DisplayRole:
+                return self.page.t("همه کاربران", "All users")
+            return
+        _, uid, name, closed = self.items[index.row() - 1]
+        if role == Qt.UserRole:
+            return uid
+        if role == Qt.DisplayRole:
+            return f"{name} #{uid}" + (
+                self.page.t(" (بسته)", " (closed)") if closed else ""
+            )
+
+
 class Reports(Page):
     def __init__(self, w):
         super().__init__(w)
         self.router, self.user, self.mode, self.cal = [QComboBox() for _ in range(4)]
+        self.names = AccountList(self)
+        self.user.setModel(self.names)
+        self.user.setMinimumContentsLength(18)
+        self.user.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.first, self.last, self.search = [QLineEdit() for _ in range(3)]
         self.run_button = self.button(self.run)
         self.save_button = self.button(self.export)
@@ -229,8 +259,10 @@ class Reports(Page):
         self.save_button.setText(self.t("خروجی", "Export"))
         if self.router.count():
             self.router.setItemText(0, self.t("همه روترها", "All routers"))
-        if self.user.count():
-            self.user.setItemText(0, self.t("همه کاربران", "All users"))
+        self.names.dataChanged.emit(
+            self.names.index(0), self.names.index(self.names.rowCount() - 1)
+        )
+        self.model.headerDataChanged.emit(Qt.Horizontal, 0, 8)
         self.filter()
 
     def clear(self):
@@ -261,14 +293,12 @@ class Reports(Page):
         self.run()
 
     def users(self):
-        self.user.clear()
-        self.user.addItem(self.t("همه کاربران", "All users"))
-        for dev, i, name, closed in self.accounts:
-            if self.router.currentData() in (None, dev):
-                self.user.addItem(
-                    f"{name} #{i}" + (self.t(" (بسته)", " (closed)") if closed else ""),
-                    i,
-                )
+        dev = self.router.currentData()
+        self.names.beginResetModel()
+        self.names.items = [a for a in self.accounts if dev is None or a[0] == dev]
+        self.names.endResetModel()
+        self.user.setCurrentIndex(0)
+        self.clear()
 
     def run(self):
         try:
@@ -324,6 +354,10 @@ class Reports(Page):
             file = Path(name)
             if not file.suffix:
                 file = file.with_suffix(".csv" if fmt.startswith("CSV") else ".xlsx")
+                if file.exists() and not self.ask(
+                    self.t("جایگزینی فایل موجود؟", "Replace existing file?")
+                ):
+                    return
             rows = self.model.rows.copy()
             self.start(lambda: rp.export(file, rows))
 
@@ -609,6 +643,7 @@ class Backups(Page):
                 ).fetchone() in (None, ("persian",))
                 w.reports.accounts = []
                 w.reports.router.clear()
+                w.reports.users()
                 w.reports.clear()
                 self.status = True if ok else None
                 w.translate()

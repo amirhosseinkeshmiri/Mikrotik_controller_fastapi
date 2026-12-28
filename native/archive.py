@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from storage import MIGRATIONS
 
 MAGIC = b"HSMV2B01"
-MAX = 32 * 1024**3
+MAX = 63 * 1024**3
 CHUNK = 1024**2
 VERSION = "V2-phase05"
 SCHEMA = len(MIGRATIONS)
@@ -237,8 +237,37 @@ def unpack(file, dst, password=""):
         return meta
 
 
+def scratch(folder):
+    return tempfile.TemporaryDirectory(dir=folder, prefix=".hsm-private-")
+
+
+def cleanup(folder):
+    # Only after obtaining the process lock. Never recurse into an unknown directory.
+    import re
+
+    for work in folder.glob(".hsm-private-*"):
+        if (
+            not re.fullmatch(r"\.hsm-private-[a-z0-9_]{8}", work.name)
+            or work.is_symlink()
+            or not work.is_dir()
+            or work.resolve().parent != folder.resolve()
+        ):
+            continue
+        for f in work.iterdir():
+            if (
+                re.fullmatch(
+                    r"(snapshot|inspect|stage)\.db(-journal|-wal|-shm)?", f.name
+                )
+                and not f.is_symlink()
+                and f.is_file()
+            ):
+                f.unlink()
+        if not any(work.iterdir()):
+            work.rmdir()
+
+
 def inspect(file, password="", folder=None):
-    with tempfile.TemporaryDirectory(dir=folder) as temp:
+    with scratch(folder) as temp:
         return unpack(file, Path(temp) / "inspect.db", password)
 
 
@@ -249,7 +278,7 @@ def backup(src, out, password="", kind="manual"):
         and not out.is_symlink()
     )
     out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=src.parent) as temp:
+    with scratch(src.parent) as temp:
         data = Path(temp) / "snapshot.db"
         snapshot(src, data)
         size = data.stat().st_size
@@ -350,7 +379,7 @@ def finish(path):
 def restore(path, file, password, expected):
     """Requires exclusive app ownership and closed connections. Caller commits with finish after reopening."""
     require(not rollback_file(path).exists())
-    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+    with scratch(path.parent) as work:
         stage = Path(work) / "stage.db"
         meta = unpack(file, stage, password)
         require(meta == expected)
