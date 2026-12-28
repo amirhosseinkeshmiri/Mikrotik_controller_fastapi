@@ -61,10 +61,24 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github
+      - name: Identify failed Windows checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p delivery
+          for run in 52255937669 "$GITHUB_RUN_ID"; do
+            job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.name=="build" and .conclusion=="failure") | .id' | head -1)
+            if [[ -n "$job" ]]; then
+              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" --jq '.steps[] | select(.conclusion=="failure") | .number' >> delivery/checks.txt
+              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | grep -E 'FAIL: test_|ERROR: test_|Error: |ERROR: |FAILED |##\[error\]|Exception: |File ".+\.py", line' | cut -c1-240 | tail -35 >> delivery/checks.txt || true
+            fi
+          done
+        continue-on-error: true
       - name: Report private CI status over SSH
         env:
           URL: ${{ needs.build.outputs.url }}
