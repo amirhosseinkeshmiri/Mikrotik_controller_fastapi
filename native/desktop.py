@@ -28,6 +28,8 @@ from main import Window
 from storage import Store, Vault
 from transport import ConnectionFailure, Rest, Transport, endpoint
 from users import Users
+from polling import Monitor
+from desktop_messages import ERRORS
 
 
 class Login(QThread):
@@ -85,6 +87,9 @@ MESSAGES = {
 }
 
 
+MESSAGES.update(ERRORS)
+
+
 class Desktop(QMainWindow):
     def __init__(self, store):
         super().__init__()
@@ -103,6 +108,8 @@ class Desktop(QMainWindow):
         self.pages.addWidget(self.router)
         self.users = Users()
         self.pages.addWidget(self.users)
+        self.sessions = Users(True)
+        self.pages.addWidget(self.sessions)
         self.actions_nav = []
         self.lang = QComboBox()
         self.lang.addItems(["فارسی", "English"])
@@ -112,13 +119,14 @@ class Desktop(QMainWindow):
             a = self.menuBar().addAction(str(i))
             a.triggered.connect(lambda checked=False, n=i: self.navigate(n))
             self.actions_nav.append(a)
-            if i in (0, 1):
+            if i in (0, 1, 2):
                 self.nav.addAction(a)
                 a.setCheckable(True)
             elif i in (2, 3, 4):
                 a.setEnabled(False)
         self.nav.addSeparator()
         self.nav.addWidget(self.lang)
+        self.monitor = Monitor(self)
         root = QVBoxLayout(self.router)
         self.form = QWidget()
         grid = QGridLayout(self.form)
@@ -184,10 +192,10 @@ class Desktop(QMainWindow):
             self.saved.item(self.saved.count() - 1).setData(Qt.UserRole, profile)
 
     def navigate(self, i):
-        if i < 2:
+        if i < 3:
             self.pages.setCurrentIndex(i)
             self.set_state(self.state)
-            for n in range(2):
+            for n in range(3):
                 self.actions_nav[n].setChecked(i == n)
         elif i == 5:
             self.lang.showPopup()
@@ -195,9 +203,9 @@ class Desktop(QMainWindow):
             QMessageBox.information(
                 self,
                 self.actions_nav[6].text(),
-                "Double-click a neighbor or saved profile. HTTPS REST requires RouterOS 7 and a trusted certificate. User actions are unavailable in Phase 01."
+                "Double-click a neighbor or saved profile. HTTPS REST requires RouterOS 7 and a trusted certificate. Phase 02 shows account and session counters separately. ∞ means unlimited and — means unknown or not applicable."
                 if self.en
-                else "روی همسایه یا پروفایل دوبار کلیک کنید. اتصال به RouterOS ۷ و گواهی معتبر نیاز دارد. عملیات کاربران در فاز ۰۱ غیرفعال است.",
+                else "روی همسایه یا پروفایل دوبار کلیک کنید. اتصال به RouterOS ۷ و گواهی معتبر نیاز دارد. مصرف حساب و نشست جداست. ∞ یعنی نامحدود و — یعنی نامشخص یا نامرتبط.",
             )
 
     def change_language(self):
@@ -238,21 +246,21 @@ class Desktop(QMainWindow):
         self.tabs.setTabText(1, "Saved Routers" if self.en else "روترهای ذخیره‌شده")
         self.discovery.lang.setCurrentIndex(int(self.en))
         self.users.translate(self.en)
+        self.sessions.translate(self.en)
+        self.monitor.report()
         self.set_state(self.state)
 
     def set_state(self, state):
         self.state = state
         message = MESSAGES[state][self.en]
+        if self.session and self.monitor.error:
+            message = ERRORS.get(self.monitor.error, ERRORS["response"])[self.en]
         if self.session:
             message += f" · {self.identity} · \u2066{self.host.text()}\u2069"
         if self.warning:
             message += " · " + MESSAGES["vault"][self.en]
-        if self.pages.currentIndex() == 1:
-            message += (
-                " · User operations unavailable in Phase 01"
-                if self.en
-                else " · عملیات کاربران در فاز ۰۱ غیرفعال است"
-            )
+        if self.pages.currentIndex() and self.session:
+            message += " · Read-only" if self.en else " · فقط خواندنی"
         self.statusBar().showMessage(message)
         idle = not self.job and not self.session
         self.form.setEnabled(idle)
@@ -338,17 +346,29 @@ class Desktop(QMainWindow):
         self.warning = job.warning
         self.set_state(job.error)
         job.deleteLater()
+        if self.session:
+            self.monitor.refresh()
 
     def disconnect_router(self):
+        if self.monitor.task:
+            self.monitor.task.stop.set()
         if self.session:
             self.session.close()
         self.session = None
+        self.monitor.clear()
         self.warning = False
         self.remember.setChecked(False)
         self.set_state("idle")
 
     def closeEvent(self, event):
         self.discovery.cancel()
+        self.disconnect_router()
+        if any(not t.wait(150) for t in self.monitor.pending):
+            event.ignore()
+            from PySide6.QtCore import QTimer
+
+            QTimer.singleShot(200, self.close)
+            return
         if self.job or (self.discovery.worker and not self.discovery.worker.wait(1500)):
             event.ignore()
             self.statusBar().showMessage(
@@ -357,7 +377,6 @@ class Desktop(QMainWindow):
                 else "پس از پایان بررسی دوباره ببندید"
             )
             return
-        self.disconnect_router()
         self.store.db.close()
 
 
@@ -389,6 +408,8 @@ if __name__ == "__main__":
                     vault.access(key, "forget")
             window.show()
             app.processEvents()
+            window.navigate(1)
+            window.navigate(2)
             window.lang.setCurrentIndex(1)
             window.close()
             sys.exit(int(not getattr(sys, "frozen", False)))

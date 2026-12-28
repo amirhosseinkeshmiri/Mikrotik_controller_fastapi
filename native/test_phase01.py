@@ -120,7 +120,7 @@ class Foundation(unittest.TestCase):
 
     def test_table(self):
         u = self.w.users
-        self.assertEqual((u.model.columnCount(), u.model.rowCount()), (15, 0))
+        self.assertEqual((u.model.columnCount(), u.model.rowCount()), (16, 0))
         self.assertFalse(any(a.isEnabled() for a in u.actions_list))
         for name, online in [("b", True), ("a", False)]:
             row = [QStandardItem(name), QStandardItem(), QStandardItem()]

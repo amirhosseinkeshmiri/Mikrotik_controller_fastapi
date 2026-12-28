@@ -1,5 +1,7 @@
 from PySide6.QtCore import QSortFilterProxyModel, Qt
-from PySide6.QtGui import QStandardItemModel
+from PySide6.QtGui import QStandardItemModel, QStandardItem
+from PySide6.QtWidgets import QDialog, QPlainTextEdit, QPushButton, QLabel
+from display import user_cells, session_cells, UNKNOWN, elapsed
 from PySide6.QtWidgets import (
     QComboBox,
     QLineEdit,
@@ -34,7 +36,10 @@ class Technical(QStyledItemDelegate):
 
 
 class Users(QWidget):
-    def __init__(self):
+    def __init__(self, sessions=False):
+        self.sessions = sessions
+        self.snapshot = None
+        self.dialog = None
         super().__init__()
         layout = QVBoxLayout(self)
         self.bar = QToolBar()
@@ -45,22 +50,35 @@ class Users(QWidget):
         self.search = QLineEdit()
         self.status = QComboBox()
         self.bar.addSeparator()
+        self.columns = QPushButton()
+        self.columns.clicked.connect(self.choose_columns)
+        self.bar.addWidget(self.columns)
+        self.summary = QLabel()
+        layout.addWidget(self.summary)
+        for i, a in enumerate(self.actions_list):
+            a.setVisible(not sessions or i in (5, 7))
         self.bar.addWidget(self.search)
-        self.bar.addWidget(self.status)
+        self.status_action = self.bar.addWidget(self.status)
+        self.status_action.setVisible(not sessions)
         self.table = QTableView()
         self.table.setSelectionBehavior(QTableView.SelectRows)
         self.table.setEditTriggers(QTableView.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setDefaultSectionSize(24)
-        self.model = QStandardItemModel(0, 15, self)
+        self.model = QStandardItemModel(0, 11 if sessions else 16, self)
         self.proxy = UserFilter(self)
         self.proxy.setSourceModel(self.model)
         self.proxy.setSortRole(Qt.UserRole)
         self.table.setModel(self.proxy)
         self.technical = Technical(self.table)
-        for column in range(4, 15):
+        for column in range(self.model.columnCount()):
+            if not sessions and column in (2, 3):
+                continue
             self.table.setItemDelegateForColumn(column, self.technical)
         self.table.setSortingEnabled(True)
+        self.table.sortByColumn(0, Qt.AscendingOrder)
+        if not sessions:
+            self.table.doubleClicked.connect(self.details)
         self.table.horizontalHeader().setSectionsMovable(True)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.menu)
@@ -79,14 +97,164 @@ class Users(QWidget):
         menu.exec(self.table.viewport().mapToGlobal(pos))
         menu.deleteLater()
 
-    def translate(self, en):
-        headers = (
-            "Username|Profile|Online status|Access status|IP address|MAC address|Download|Upload|Total|Traffic limit|Remaining traffic|Usage %|Speed limit|Session duration|Last seen"
-            if en
-            else "نام کاربری|پروفایل|وضعیت اتصال|وضعیت دسترسی|نشانی IP|نشانی MAC|دانلود|آپلود|مجموع|سقف ترافیک|ترافیک باقی‌مانده|درصد مصرف|سقف سرعت|مدت نشست|آخرین مشاهده"
+    def choose_columns(self):
+        menu = QMenu(self)
+        for i in range(self.model.columnCount()):
+            action = menu.addAction(self.model.headerData(i, Qt.Horizontal))
+            action.setCheckable(True)
+            action.setChecked(not self.table.isColumnHidden(i))
+            action.setEnabled(i != 0)
+            action.toggled.connect(
+                lambda checked, col=i: self.table.setColumnHidden(col, not checked)
+            )
+        menu.exec(self.columns.mapToGlobal(self.columns.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def details(self, index):
+        if not self.snapshot:
+            return
+        self.detail_id = index.siblingAtColumn(0).data(Qt.UserRole + 1)
+        self.dialog = QDialog(self)
+        self.dialog.setWindowTitle("Account details" if self.en else "جزئیات حساب")
+        self.dialog.resize(680, 520)
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        QVBoxLayout(self.dialog).addWidget(self.text)
+        self.update_detail()
+        self.dialog.exec()
+        self.dialog.deleteLater()
+        self.dialog = None
+
+    def update_detail(self):
+        if not self.dialog:
+            return
+        u = (
+            next((x for x in self.snapshot.users if x.id == self.detail_id), None)
+            if self.snapshot
+            else None
         )
-        self.model.setHorizontalHeaderLabels(headers.split("|"))
+        if not u:
+            self.dialog.reject()
+            return
+        lines = [self.summary.text()]
+        for i, v in enumerate(user_cells(u, self.stamp, self.en)[0]):
+            lines.append(f"{self.model.headerData(i, Qt.Horizontal)}    ⁦{v or UNKNOWN}⁩")
+        lines.append(
+            ("Uptime limit" if self.en else "سقف زمان کارکرد")
+            + "    "
+            + ("∞" if u.limits.uptime == 0 else elapsed(u.limits.uptime))
+        )
+        lines.append("Active sessions" if self.en else "نشست‌های فعال")
+        for session in u.sessions:
+            lines.append(
+                "  ·  ".join(
+                    f"{h} ⁦{v or UNKNOWN}⁩"
+                    for h, v in zip(session_headers(self.en), session_cells(session)[0])
+                )
+            )
+        self.text.setPlainText("\n".join(lines))
+
+    def render(self, snapshot):
+        previous = self.snapshot
+        self.snapshot = snapshot
+        model = self.model
+        view = self.table
+        selected = {
+            x.data(Qt.UserRole + 1) for x in view.selectionModel().selectedRows()
+        }
+        bars = [view.verticalScrollBar(), view.horizontalScrollBar()]
+        positions = [b.value() for b in bars]
+        view.setUpdatesEnabled(False)
+        self.proxy.setDynamicSortFilter(False)
+        try:
+            records = (
+                ()
+                if not snapshot
+                else (snapshot.sessions if self.sessions else snapshot.users)
+            )
+            self.stamp = (
+                snapshot.observed.strftime("%Y-%m-%d %H:%M:%S UTC") if snapshot else ""
+            )
+            model.setRowCount(len(records))
+            for i, record in enumerate(records):
+                if previous and previous is not snapshot:
+                    old = previous.sessions if self.sessions else previous.users
+                    if (
+                        i < len(old)
+                        and old[i] == record
+                        and previous.servers == snapshot.servers
+                    ):
+                        if not self.sessions:
+                            item = model.item(i, 14)
+                            item.setText(self.stamp)
+                            item.setData(self.stamp, Qt.UserRole)
+                            item.setToolTip(self.stamp)
+                        continue
+                cells, numeric = (
+                    session_cells(record)
+                    if self.sessions
+                    else user_cells(record, self.stamp, self.en)
+                )
+                for j, v in enumerate(cells):
+                    val = v or UNKNOWN
+                    sort = numeric.get(j, val)
+                    if type(sort) is int:
+                        sort = f"{sort:021d}"
+                    item = model.item(i, j)
+                    if item is None:
+                        item = QStandardItem()
+                        model.setItem(i, j, item)
+                    if item.text() != val:
+                        item.setText(val)
+                    item.setData(sort, Qt.UserRole)
+                    if j == 0:
+                        item.setData(record.id, Qt.UserRole + 1)
+                    if (
+                        j in ((7, 8, 9) if self.sessions else (6, 7, 8))
+                        and numeric[j] is not None
+                    ):
+                        item.setToolTip(f"{numeric[j]} B")
+                    else:
+                        item.setToolTip(
+                            ", ".join(snapshot.servers)
+                            if j == 15 and val == "all" and snapshot.servers
+                            else val
+                        )
+            self.proxy.setDynamicSortFilter(True)
+            self.proxy.invalidate()
+            view.clearSelection()
+            from PySide6.QtCore import QItemSelectionModel
+
+            for i in range(self.proxy.rowCount()):
+                index = self.proxy.index(i, 0)
+                if index.data(Qt.UserRole + 1) in selected:
+                    view.selectionModel().select(
+                        index, QItemSelectionModel.Select | QItemSelectionModel.Rows
+                    )
+            for b, n in zip(bars, positions):
+                b.setValue(n)
+        finally:
+            view.setUpdatesEnabled(True)
+        self.update_detail()
+
+    def translate(self, en):
+        self.en = en
+        self.columns.setText("Columns" if en else "ستون‌ها")
+        headers = (
+            "Username|Profile|Online status|Access status|IP address|MAC address|Download|Upload|Total|Traffic limit|Remaining traffic|Usage %|Speed limit|Session duration|Observed (UTC)|Server"
+            if en
+            else "نام کاربری|پروفایل|وضعیت اتصال|وضعیت دسترسی|نشانی IP|نشانی MAC|دانلود|آپلود|مجموع|سقف ترافیک|ترافیک باقی‌مانده|درصد مصرف|سقف سرعت|مدت نشست|زمان مشاهده (UTC)|سرور"
+        )
+        self.model.setHorizontalHeaderLabels(
+            session_headers(en) if self.sessions else headers.split("|")
+        )
         self.table.resizeColumnsToContents()
+        for i in range(self.model.columnCount()):
+            self.table.setColumnWidth(i, max(self.table.columnWidth(i), 125))
+        if not self.sessions:
+            for i in (9, 10, 11):
+                self.table.setColumnWidth(i, 300)
+            self.table.setColumnWidth(14, 195)
         labels = (
             "Add|Edit|Delete|Enable|Disable|Disconnect session|Reset usage|Refresh"
             if en
@@ -94,7 +262,8 @@ class Users(QWidget):
         )
         for a, label in zip(self.actions_list, labels.split("|")):
             a.setText(label)
-            a.setToolTip("Unavailable in Phase 01" if en else "در فاز ۰۱ در دسترس نیست")
+            a.setToolTip("Read-only in Phase 02" if en else "فاز ۰۲ فقط خواندنی است")
+        self.actions_list[-1].setToolTip(labels.split("|")[-1])
         self.search.setPlaceholderText("Search users" if en else "جست‌وجوی کاربران")
         index = max(0, self.status.currentIndex())
         self.status.clear()
@@ -102,3 +271,14 @@ class Users(QWidget):
             ["All", "Online", "Offline"] if en else ["همه", "آنلاین", "آفلاین"]
         )
         self.status.setCurrentIndex(index)
+
+        if self.snapshot:
+            self.render(self.snapshot)
+
+
+def session_headers(en):
+    return (
+        "Username|Session ID|Server|IP address|MAC address|Uptime|Idle time|Download|Upload|Session total|Time left"
+        if en
+        else "نام کاربری|شناسه نشست|سرور|نشانی IP|نشانی MAC|مدت نشست|زمان بیکاری|دانلود|آپلود|مجموع نشست|زمان باقی‌مانده"
+    ).split("|")

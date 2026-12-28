@@ -4,6 +4,9 @@ import ipaddress
 import json
 import re
 import ssl
+import socket
+from threading import Event
+from hotspot import FIELDS, Router, Snapshot, parse
 from typing import Protocol
 
 
@@ -31,6 +34,7 @@ def endpoint(host, port, user):
 
 class Transport(Protocol):
     def open(self, host: str, port: int, user: str, password: str) -> str: ...
+    def snapshot(self, stop: Event) -> Snapshot: ...
     def close(self) -> None: ...
 
 
@@ -63,7 +67,9 @@ class Rest:
                 headers={"Authorization": auth, "Accept": "application/json"},
             )
             response = client.getresponse()
-            if response.status in (401, 403):
+            if response.status == 403:
+                raise ConnectionFailure("permission")
+            if response.status == 401:
                 raise ConnectionFailure("auth")
             if response.status != 200:
                 raise ConnectionFailure("response")
@@ -81,9 +87,12 @@ class Rest:
                 or not name.isprintable()
             ):
                 raise ConnectionFailure("response")
+            self.router = Router(host, port, name)
             self.client = client
             self._authorization = auth
             return name
+        except TimeoutError:
+            raise ConnectionFailure("timeout") from None
         except ssl.SSLError:
             raise ConnectionFailure("tls") from None
         except (ValueError, RecursionError):
@@ -94,8 +103,66 @@ class Rest:
             if not self.client:
                 client.close()
 
+    def snapshot(self, stop):
+        client, auth = self.client, self._authorization
+        if not client or not auth:
+            raise ConnectionFailure("network")
+        data = {}
+        try:
+            for path, fields in FIELDS.items():
+                if stop.is_set():
+                    raise ConnectionFailure("cancel")
+                url = (
+                    "/rest/ip/hotspot"
+                    + ("/" + path if path else "")
+                    + "?.proplist="
+                    + fields
+                )
+                client.request(
+                    "GET",
+                    url,
+                    headers={"Authorization": auth, "Accept": "application/json"},
+                )
+                response = client.getresponse()
+                if response.status != 200:
+                    raise ConnectionFailure(
+                        {
+                            401: "auth",
+                            403: "permission",
+                            408: "timeout",
+                            429: "busy_router",
+                        }.get(response.status, "response")
+                    )
+                raw = response.read(8388609)
+                if len(raw) > 8388608:
+                    raise ConnectionFailure("response")
+                result = json.loads(raw)
+                if not isinstance(result, list) or any(
+                    not isinstance(row, dict) for row in result
+                ):
+                    raise ConnectionFailure("response")
+                keys = fields.split(",")
+                data[path] = [{key: r[key] for key in keys if key in r} for r in result]
+            return parse(self.router, data)
+        except TimeoutError:
+            raise ConnectionFailure("timeout") from None
+        except ssl.SSLError:
+            raise ConnectionFailure("tls") from None
+        except (ValueError, RecursionError, KeyError, TypeError):
+            raise ConnectionFailure("response") from None
+        except (OSError, http.client.HTTPException):
+            raise ConnectionFailure("network") from None
+        finally:
+            client.close()
+
     def close(self):
         self._authorization = None
         if self.client:
+            sock = self.client.sock
+            if sock:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
             self.client.close()
             self.client = None

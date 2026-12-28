@@ -1,4 +1,4 @@
-name: Phase 01 HotSpot desktop
+name: Phase 02 HotSpot desktop
 on:
   push:
     branches: [v2/native-desktop]
@@ -7,6 +7,21 @@ on:
 permissions:
   contents: read
 jobs:
+  linux:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libgl1
+      - run: python -m pip install -r native/requirements.txt trustme==1.2.1
+      - working-directory: native
+        run: python -m unittest -v
   build:
     if: github.event.repository.private
     runs-on: windows-2025
@@ -27,7 +42,7 @@ jobs:
           architecture: x64
       - run: python -m pip install -r requirements.txt pyinstaller==6.22.3 trustme==1.2.1
       - run: python -m unittest -v
-      - run: python -m PyInstaller --onefile --windowed --name HotSpot-Manager-V2-phase01-x64 --add-data "fonts:fonts" --collect-all win32ctypes --collect-all keyring desktop.py
+      - run: python -m PyInstaller --onefile --windowed --name HotSpot-Manager-V2-phase02-x64 --add-data "fonts:fonts" --collect-all win32ctypes --collect-all keyring desktop.py
       - run: |
           $exe = Get-Item dist/*.exe
           $p = Start-Process $exe.FullName -ArgumentList '--smoke' -PassThru -Wait
@@ -42,7 +57,7 @@ jobs:
           if-no-files-found: error
   transfer:
     if: always() && github.event.repository.private && github.ref == 'refs/heads/v2/native-desktop' && contains(github.event.head_commit.message, '[ci-result]')
-    needs: build
+    needs: [build, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -53,7 +68,7 @@ jobs:
       - name: Report private CI status over SSH
         env:
           URL: ${{ needs.build.outputs.url }}
-          RESULT: ${{ needs.build.result }}
+          RESULT: windows=${{ needs.build.result }} linux=${{ needs.linux.result }}
         run: |
           mkdir -p delivery
           printf '%s\n' "$RESULT" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$URL" > delivery/result.txt
@@ -62,4 +77,4 @@ jobs:
           git config user.name github-actions
           git config user.email github-actions[bot]@users.noreply.github.com
           commit=$(git commit-tree "$(git write-tree)" -m "Windows build status $GITHUB_SHA")
-          git push origin "$commit:refs/heads/builds/phase01-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git push origin "$commit:refs/heads/builds/phase02-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
