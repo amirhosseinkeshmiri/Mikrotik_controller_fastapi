@@ -1,7 +1,7 @@
 from PySide6.QtCore import QSortFilterProxyModel, Qt
 from PySide6.QtGui import QStandardItemModel, QStandardItem
 from PySide6.QtWidgets import QDialog, QPlainTextEdit, QPushButton, QLabel
-from display import user_cells, session_cells, UNKNOWN, elapsed
+from display import recorded, size, user_cells, session_cells, UNKNOWN, elapsed
 from PySide6.QtWidgets import (
     QComboBox,
     QLineEdit,
@@ -38,6 +38,7 @@ class Technical(QStyledItemDelegate):
 class Users(QWidget):
     def __init__(self, sessions=False):
         self.sessions = sessions
+        self.persian = True
         self.snapshot = None
         self.dialog = None
         super().__init__()
@@ -65,14 +66,14 @@ class Users(QWidget):
         self.table.setEditTriggers(QTableView.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setDefaultSectionSize(24)
-        self.model = QStandardItemModel(0, 11 if sessions else 16, self)
+        self.model = QStandardItemModel(0, 11 if sessions else 23, self)
         self.proxy = UserFilter(self)
         self.proxy.setSourceModel(self.model)
         self.proxy.setSortRole(Qt.UserRole)
         self.table.setModel(self.proxy)
         self.technical = Technical(self.table)
         for column in range(self.model.columnCount()):
-            if not sessions and column in (2, 3):
+            if not sessions and column in (2, 3, 22):
                 continue
             self.table.setItemDelegateForColumn(column, self.technical)
         self.table.setSortingEnabled(True)
@@ -147,6 +148,24 @@ class Users(QWidget):
             + "    "
             + ("∞" if u.limits.uptime == 0 else elapsed(u.limits.uptime))
         )
+        history = (self.snapshot.history or {}).get(u.id)
+        cells, _ = recorded(history, self.en, self.persian)
+        for i, v in enumerate(cells, 16):
+            lines.append(f"{self.model.headerData(i, Qt.Horizontal)}    {v}")
+        if history:
+            lines.append(
+                (
+                    "First counters (excluded)  "
+                    if self.en
+                    else "مبنای اولیه (خارج از مصرف ثبت‌شده)  "
+                )
+                + size(history.baseline)
+            )
+        lines.append(
+            "Only observed account deltas are included. Cross-day bytes are not assigned to a day. Missing usage is unknown."
+            if self.en
+            else "فقط اختلاف شمارندهٔ حساب ثبت شده است. مصرف بین چند روز به روز خاصی نسبت داده نمی‌شود. مصرف در بازه‌های نامعلوم قابل تعیین نیست."
+        )
         lines.append("Active sessions" if self.en else "نشست‌های فعال")
         for session in u.sessions:
             lines.append(
@@ -186,6 +205,11 @@ class Users(QWidget):
                         i < len(old)
                         and old[i] == record
                         and previous.servers == snapshot.servers
+                        and (
+                            self.sessions
+                            or (previous.history or {}).get(record.id)
+                            == (snapshot.history or {}).get(record.id)
+                        )
                     ):
                         if not self.sessions:
                             item = model.item(i, 14)
@@ -198,6 +222,12 @@ class Users(QWidget):
                     if self.sessions
                     else user_cells(record, self.stamp, self.en)
                 )
+                if not self.sessions:
+                    extra, sort_keys = recorded(
+                        (snapshot.history or {}).get(record.id), self.en, self.persian
+                    )
+                    cells.extend(extra)
+                    numeric.update(sort_keys)
                 for j, v in enumerate(cells):
                     val = v or UNKNOWN
                     sort = numeric.get(j, val)
@@ -213,8 +243,13 @@ class Users(QWidget):
                     if j == 0:
                         item.setData(record.id, Qt.UserRole + 1)
                     if (
-                        j in ((7, 8, 9) if self.sessions else (6, 7, 8))
-                        and numeric[j] is not None
+                        j
+                        in (
+                            (7, 8, 9)
+                            if self.sessions
+                            else (6, 7, 8, 16, 17, 18, 19, 20)
+                        )
+                        and numeric.get(j) is not None
                     ):
                         item.setToolTip(f"{numeric[j]} B")
                     else:
@@ -244,9 +279,9 @@ class Users(QWidget):
         self.en = en
         self.columns.setText("Columns" if en else "ستون‌ها")
         headers = (
-            "Username|Profile|Online status|Access status|IP address|MAC address|Download|Upload|Total|Traffic limit|Remaining traffic|Usage %|Speed limit|Session duration|Observed (UTC)|Server"
+            "Username|Profile|Online status|Access status|IP address|MAC address|Download|Upload|Total|Traffic limit|Remaining traffic|Usage %|Speed limit|Session duration|Observed (UTC)|Server|Recorded today|Gregorian month|Persian month|Recorded total|Unallocated to day|Accounting observation|Coverage"
             if en
-            else "نام کاربری|پروفایل|وضعیت اتصال|وضعیت دسترسی|نشانی IP|نشانی MAC|دانلود|آپلود|مجموع|سقف ترافیک|ترافیک باقی‌مانده|درصد مصرف|سقف سرعت|مدت نشست|زمان مشاهده (UTC)|سرور"
+            else "نام کاربری|پروفایل|وضعیت اتصال|وضعیت دسترسی|نشانی IP|نشانی MAC|دانلود|آپلود|مجموع|سقف ترافیک|ترافیک باقی‌مانده|درصد مصرف|سقف سرعت|مدت نشست|زمان مشاهده (UTC)|سرور|ثبت‌شده امروز|ماه میلادی|ماه شمسی|کل ثبت‌شده|بدون انتساب روزانه|مشاهدهٔ حسابداری|پوشش"
         )
         self.model.setHorizontalHeaderLabels(
             session_headers(en) if self.sessions else headers.split("|")
@@ -258,6 +293,8 @@ class Users(QWidget):
             for i in (9, 10, 11):
                 self.table.setColumnWidth(i, 300)
             self.table.setColumnWidth(14, 195)
+            self.table.setColumnWidth(21, 270)
+            self.table.setColumnWidth(22, 210)
         labels = (
             "Add|Edit|Delete|Enable|Disable|Disconnect session|Reset usage|Disable + disconnect|Refresh"
             if en

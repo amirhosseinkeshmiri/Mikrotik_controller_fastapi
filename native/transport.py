@@ -1,4 +1,6 @@
 import base64
+from hashlib import sha256
+from dataclasses import replace
 import http.client
 import ipaddress
 import json
@@ -44,6 +46,18 @@ class ConnectionFailure(Exception):
     pass
 
 
+class VerifiedConnection(http.client.HTTPSConnection):
+    fingerprint = None
+
+    def connect(self):
+        super().connect()
+        digest = sha256(self.sock.getpeercert(binary_form=True)).hexdigest()
+        if self.fingerprint is not None and digest != self.fingerprint:
+            self.close()
+            raise ConnectionFailure("stale")
+        self.fingerprint = digest
+
+
 class Rest:
     def __init__(self, cafile=None):
         self.context = ssl.create_default_context(cafile=cafile)
@@ -57,9 +71,7 @@ class Rest:
         host, port, user = endpoint(host, port, user)
         if not password:
             raise ConnectionFailure("auth")
-        client = http.client.HTTPSConnection(
-            host, port, timeout=8, context=self.context
-        )
+        client = VerifiedConnection(host, port, timeout=8, context=self.context)
         try:
             client.connect()
             token = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
@@ -91,7 +103,8 @@ class Rest:
             ):
                 raise ConnectionFailure("response")
             self.token = uuid.uuid4().hex
-            self.router = Router(host, port, name)
+            self.stream = uuid.uuid4().hex
+            self.router = Router(host, port, name, client.fingerprint)
             self.client = client
             self._authorization = auth
             return name
@@ -150,7 +163,7 @@ class Rest:
             if stop.is_set():
                 raise ConnectionFailure("cancel")
             self._verify_identity(client, token, {"Authorization": auth})
-            return parse(self.router, data)
+            return replace(parse(self.router, data), stream=self.stream)
         except TimeoutError:
             raise ConnectionFailure("timeout") from None
         except ssl.SSLError:

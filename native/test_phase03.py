@@ -264,6 +264,36 @@ class Writes(unittest.TestCase):
         self.assertEqual(res.snapshot.users[1].profile.name, "staff")
         self.assertEqual(len(self.lab.data["user/profile"]), 2)
 
+    def test_ledger_reset_boundary(self):
+        import accounting
+
+        accounting.ingest(self.store.path, self.snap)
+        self.lab.data["user"][1]["bytes-in"] = "99"
+        result = self.send(Request("reset", self.b))
+        self.assertEqual(result.snapshot.history["*2"].total, 49)
+        self.assertEqual(result.snapshot.history["*2"].quality, "reset")
+        self.assertEqual(
+            self.store.db.execute("""SELECT x.up,y.up,b.handled FROM boundaries b
+            JOIN observations x ON b.before_id=x.id JOIN observations y ON b.after_id=y.id""").fetchone(),
+            ("99", "0", 1),
+        )
+
+    def test_ledger_failed_precommit(self):
+        self.store.db.execute(
+            "CREATE TRIGGER blocked BEFORE INSERT ON observations BEGIN SELECT RAISE(ABORT,'full'); END"
+        )
+        result = self.send(Request("reset", self.b))
+        self.assertEqual(result.error, "database")
+        self.assertFalse(self.lab.calls)
+        self.assertFalse(self.journal())
+
+    def test_rename_history_via_https(self):
+        import accounting
+
+        old = accounting.ingest(self.store.path, self.snap)["*2"]
+        result = self.send(Request("edit", self.b, {"name": "new-name"}))
+        self.assertEqual(result.snapshot.history["*2"].account, old.account)
+
     def test_reset(self):
         req = Request("reset", self.b)
         self.assertEqual(self.send(req).outcome, "successful")

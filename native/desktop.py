@@ -9,6 +9,9 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QGridLayout,
+    QDialog,
+    QFormLayout,
+    QDialogButtonBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -108,6 +111,10 @@ class Desktop(QMainWindow):
         self.router = QWidget()
         self.pages.addWidget(self.router)
         self.users = Users()
+        cal = self.store.db.execute(
+            "SELECT value FROM settings WHERE key='calendar'"
+        ).fetchone()
+        self.users.persian = not cal or cal[0] == "persian"
         self.pages.addWidget(self.users)
         self.sessions = Users(True)
         self.pages.addWidget(self.sessions)
@@ -200,7 +207,7 @@ class Desktop(QMainWindow):
             for n in range(3):
                 self.actions_nav[n].setChecked(i == n)
         elif i == 5:
-            self.lang.showPopup()
+            self.account_settings()
         elif i == 6:
             QMessageBox.information(
                 self,
@@ -209,6 +216,60 @@ class Desktop(QMainWindow):
                 if self.en
                 else "روی همسایه یا پروفایل دوبار کلیک کنید. اتصال به RouterOS ۷ و گواهی معتبر نیاز دارد. پیش از تأیید تغییر، شناسهٔ حساب و نشست را بررسی کنید. ∞ یعنی نامحدود و — یعنی نامشخص یا نامرتبط.",
             )
+
+    def account_settings(self):
+        from zoneinfo import available_timezones
+        from accounting import zone_name
+
+        if self.manager.busy:
+            return
+        en = self.en
+        dialog = QDialog(self)
+        dialog.setLayoutDirection(self.layoutDirection())
+        dialog.setWindowTitle("Accounting settings" if en else "تنظیمات حسابداری")
+        layout = QFormLayout(dialog)
+        zone = QComboBox()
+        zone.setLayoutDirection(Qt.LeftToRight)
+        zone.addItems(sorted(available_timezones()))
+        old = zone_name(self.store.db)
+        zone.setCurrentText(old)
+        calendar = QComboBox()
+        calendar.addItems(["Persian", "Gregorian"] if en else ["شمسی", "میلادی"])
+        calendar.setCurrentIndex(int(not self.users.persian))
+        layout.addRow("Accounting timezone" if en else "منطقه زمانی حسابداری", zone)
+        layout.addRow("Display date" if en else "نمایش تاریخ", calendar)
+        layout.addRow(
+            QLabel(
+                "New zone applies to future intervals only."
+                if en
+                else "منطقهٔ جدید فقط برای بازه‌های آینده اعمال می‌شود."
+            )
+        )
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setText("Save" if en else "ذخیره")
+        buttons.button(QDialogButtonBox.Cancel).setText("Cancel" if en else "انصراف")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addRow(buttons)
+        if dialog.exec():
+            persian = calendar.currentIndex() == 0
+            try:
+                with self.store.db:
+                    self.store.db.executemany(
+                        "INSERT OR REPLACE INTO settings VALUES(?,?)",
+                        [
+                            ("calendar", "persian" if persian else "gregorian"),
+                            ("accounting_zone", zone.currentText()),
+                        ],
+                    )
+                self.users.persian = persian
+                if self.users.snapshot:
+                    self.users.render(self.users.snapshot)
+                if old != zone.currentText():
+                    self.monitor.refresh()
+            except Exception:
+                self.set_state("database")
+        dialog.deleteLater()
 
     def change_language(self):
         self.translate()
@@ -402,6 +463,14 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     font(app)
     if "--smoke" in sys.argv:
+        from accounting import periods
+        from datetime import datetime, timezone
+
+        if (
+            periods(datetime(2026, 3, 21, tzinfo=timezone.utc), "Asia/Tehran")[2]
+            != "J1405-01"
+        ):
+            sys.exit(3)
         with tempfile.TemporaryDirectory() as d:
             window = Desktop(Store(Path(d)))
             if sys.platform == "win32":

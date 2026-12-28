@@ -70,6 +70,7 @@ class Router:
     host: str
     port: int
     identity: str
+    fingerprint: str = ""
 
 
 @dataclass(frozen=True)
@@ -143,6 +144,8 @@ class Snapshot:
     sessions: tuple[Session, ...]
     servers: tuple[str, ...]
     profiles: tuple[Profile, ...] = ()
+    history: dict | None = None
+    stream: str = ""
 
     @property
     def counts(self):

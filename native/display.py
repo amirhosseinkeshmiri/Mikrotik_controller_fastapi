@@ -108,3 +108,45 @@ def session_cells(s):
         size(t.total),
         elapsed(s.left),
     ], {5: s.uptime, 6: s.idle, 7: t.download, 8: t.upload, 9: t.total, 10: s.left}
+
+
+QUALITY = {
+    "baseline": ("فقط مبنا", "Baseline only"),
+    "missing": ("شمارنده ناقص", "Missing counters"),
+    "identity": ("هویت جدید یا مبهم", "Identity uncertain"),
+    "reset": ("مرز بازنشانی", "Reset boundary"),
+    "uncertain_reset": ("نتیجهٔ بازنشانی نامعلوم", "Unresolved reset"),
+    "decrease": ("افت شمارنده", "Counter discontinuity"),
+    "measured": ("بین مشاهدات", "Observed intervals"),
+    "gap": ("وقفه در مشاهده", "Observation gap"),
+    "zone": ("تغییر منطقه زمانی", "Zone changed"),
+    "spanning": ("چند روز", "Multiple days"),
+}
+
+
+def recorded(h, en, persian):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from persiantools.jdatetime import JalaliDate
+
+    if not h:
+        return [UNKNOWN] * 7, {}
+    date = UNKNOWN
+    if h.observed:
+        local = datetime.fromisoformat(h.observed).astimezone(ZoneInfo(h.zone))
+        day = JalaliDate.to_jalali(local.date()) if persian else local.date()
+        date = f"{day.isoformat()} {local:%H:%M:%S} {h.zone}"
+    status = QUALITY[h.quality][en]
+    if h.incomplete:
+        status += " · partial" if en else " · ناقص"
+    values = [
+        h.today,
+        h.month,
+        h.persian_month,
+        h.total,
+        h.unplaced if h.total is not None else None,
+    ]
+    return [*(size(v) for v in values), date, status], {
+        **dict(enumerate(values, 16)),
+        21: h.observed,
+    }

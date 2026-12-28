@@ -1,2 +1,4 @@
 PySide6-Essentials==6.12.1
 keyring==25.6.0
+persiantools==6.3.0
+tzdata==2026.6

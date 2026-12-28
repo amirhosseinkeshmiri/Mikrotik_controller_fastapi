@@ -3,7 +3,9 @@
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
-import json, re, sqlite3, uuid
+import accounting
+from dataclasses import replace
+import json, re, uuid
 from threading import Event
 from PySide6.QtCore import QLockFile
 from hotspot import Access, Status, number, duration
@@ -226,7 +228,7 @@ def execute(path, session, token, router, req, confirm):
         return Result("failed", "busy")
     db = None
     try:
-        db = sqlite3.connect(path)
+        db = accounting.connect(path)
         return perform(db, session, token, router, req, confirm)
     except ConnectionFailure as exc:
         return Result("failed", str(exc))
@@ -256,7 +258,10 @@ def perform(db, session, token, router, req, confirm):
         props = {"disabled": "false" if action == "enable" else "true"}
     if action not in ("add", "edit"):
         require(req.speed is None and not req.values)
-    router_key = encode(asdict(router))
+    router_key = accounting.identity(router)
+    legacy_key = encode(
+        dict(host=router.host, port=router.port, identity=router.identity)
+    )
     with db:
         db.execute(
             "UPDATE operations SET outcome='uncertain',error='interrupted',finished=? WHERE outcome='pending'",
@@ -264,19 +269,26 @@ def perform(db, session, token, router, req, confirm):
         )
     if action == "reset":
         prior = db.execute(
-            "SELECT id FROM operations WHERE router=? AND target=? AND kind='reset' AND outcome IN ('uncertain','partial') AND reconciled IS NULL",
-            (router_key, uid),
+            "SELECT id FROM operations WHERE router IN (?,?) AND target=? AND kind='reset' AND outcome IN ('uncertain','partial') AND reconciled IS NULL",
+            (router_key, legacy_key, uid),
         ).fetchall()
         if prior:
             # Reconciliation never submits another command.
             if not target.sessions and target.traffic.total == 0 and target.uptime == 0:
                 with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    history = accounting.apply(db, snap, strict=True)
                     db.executemany(
                         "UPDATE operations SET reconciled=?,observed=? WHERE id=?",
                         [(now(), encode(public(target)), x[0]) for x in prior],
                     )
-                return Result("successful", "reconciled", snap)
-            return Result("uncertain", "blocked", snap)
+                return Result(
+                    "successful", "reconciled", replace(snap, history=history)
+                )
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                history = accounting.apply(db, snap, strict=True)
+            return Result("uncertain", "blocked", replace(snap, history=history))
     base = None
     clone = None
     if req.speed is not None:
@@ -333,6 +345,8 @@ def perform(db, session, token, router, req, confirm):
     if clone:
         requested["clone"] = clone
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        accounting.apply(db, snap, strict=True)
         db.execute(
             "INSERT INTO operations(id,router,target,kind,started,previous,requested,outcome) VALUES(?,?,?,?,?,?,?,'pending')",
             (
@@ -345,6 +359,8 @@ def perform(db, session, token, router, req, confirm):
                 encode(requested),
             ),
         )
+        if action != "disconnect":
+            accounting.remember(db, snap, op, uid)
     applied = False
     sent = False
     outcome = "uncertain"
@@ -469,6 +485,7 @@ def perform(db, session, token, router, req, confirm):
         if action == "add":
             record = next((u for u in after.users if u.name == props["name"]), None)
     with db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute(
             "UPDATE operations SET outcome=?,error=?,finished=?,observed=?,target=? WHERE id=?",
             (
@@ -480,4 +497,6 @@ def perform(db, session, token, router, req, confirm):
                 op,
             ),
         )
+        if after:
+            after = replace(after, history=accounting.apply(db, after, strict=True))
     return Result(outcome, error, after)

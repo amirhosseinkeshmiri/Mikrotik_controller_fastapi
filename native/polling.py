@@ -1,4 +1,7 @@
 from threading import Event
+from dataclasses import replace
+from PySide6.QtCore import QLockFile
+import accounting
 from PySide6.QtCore import QThread, QTimer, QObject
 from PySide6.QtWidgets import QCheckBox, QSpinBox, QLabel
 from hotspot import Snapshot, Access, Status
@@ -10,6 +13,8 @@ class Fetch(QThread):
         super().__init__(parent)
         self.stop = Event()
         self.session = session
+        self.path = parent.window.store.path
+        self.account_error = None
         self.result = None
         self.error = None
 
@@ -19,6 +24,23 @@ class Fetch(QThread):
             if not isinstance(result, Snapshot) or result.router != self.session.router:
                 raise ConnectionFailure("response")
             self.result = result
+            if self.stop.is_set():
+                return
+            lock = QLockFile(str(self.path) + ".write.lock")
+            lock.setStaleLockTime(0)
+            if not lock.tryLock(0):
+                self.account_error = "locked"
+                return
+            try:
+                self.result = replace(
+                    result, history=accounting.ingest(self.path, result, self.stop)
+                )
+            except accounting.ClockError:
+                self.account_error = "clock"
+            except Exception:
+                self.account_error = "storage"
+            finally:
+                lock.unlock()
         except ConnectionFailure as exc:
             self.error = str(exc)
         except Exception:
@@ -47,6 +69,7 @@ class Monitor(QObject):
         self.pending = set()
         self.last = None
         self.error = None
+        self.account_error = None
         self.failures = 0
         for view in self.views:
             view.actions_list[-1].triggered.connect(self.refresh)
@@ -93,6 +116,7 @@ class Monitor(QObject):
             self.failures += 1
         else:
             self.failures = 0
+            self.account_error = task.account_error
             self.last = task.result
             for view in self.views:
                 view.render(self.last)
@@ -105,6 +129,7 @@ class Monitor(QObject):
             self.task.stop.set()
             self.task = None
         self.last = self.error = None
+        self.account_error = None
         self.failures = 0
         for view in self.views:
             view.render(None)
@@ -143,6 +168,18 @@ class Monitor(QObject):
             summary = "   ·   ".join(f"{h} {n}" for h, n in zip(titles, counts))
             if self.error:
                 summary = ("STALE · " if en else "دادهٔ قدیمی · ") + summary
+        if self.account_error:
+            reason = {
+                "clock": ("ترتیب ساعت را بررسی کنید", "Check clock order"),
+                "locked": ("پایگاه مشغول است", "Database busy"),
+                "storage": (
+                    "پایگاه یا هویت قابل تأیید نیست",
+                    "Storage or identity unavailable",
+                ),
+            }[self.account_error][en]
+            summary += (
+                " · Usage not saved — " if en else " · مصرف ثبت نشد — "
+            ) + reason
         for view in self.views:
             view.summary.setText(summary)
             view.update_detail()

@@ -504,6 +504,7 @@ class Manager(QObject):
         self.task = None
         if task.session is w.session and task.token == task.session.token:
             if result.snapshot:
+                m.account_error = None
                 m.last = result.snapshot
                 m.error = None
                 for v in m.views:

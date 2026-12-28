@@ -1,4 +1,6 @@
 import json
+from contextlib import closing
+from accounting import SCHEMA, connect
 import os
 import sqlite3
 import sys
@@ -23,6 +25,7 @@ MIGRATIONS = [
         "CREATE INDEX operation_target ON operations(router,target,kind)",
         "CREATE UNIQUE INDEX one_write ON operations(router) WHERE outcome='pending'",
     ),
+    SCHEMA,
 ]
 
 
@@ -41,9 +44,22 @@ class Store:
         directory = base or data_dir()
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = directory / "hotspot.sqlite3"
-        self.db = sqlite3.connect(self.path)
+        self.db = connect(self.path)
         try:
-            self.db.execute("PRAGMA foreign_keys=ON")
+            if self.db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
+                raise sqlite3.DatabaseError("Integrity check failed")
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if 0 < version < len(MIGRATIONS):
+                dest = (
+                    directory
+                    / f"hotspot.before-v{version + 1}-{uuid.uuid4().hex}.sqlite3"
+                )
+                with closing(sqlite3.connect(dest)) as backup:
+                    self.db.backup(backup)
+                    if backup.execute("PRAGMA quick_check").fetchone() != ("ok",):
+                        raise sqlite3.DatabaseError("Backup integrity")
+            if version <= len(MIGRATIONS):
+                self.db.execute("PRAGMA journal_mode=WAL")
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
                 version = self.db.execute("PRAGMA user_version").fetchone()[0]
@@ -53,6 +69,8 @@ class Store:
                     for statement in MIGRATIONS[i]:
                         self.db.execute(statement)
                     self.db.execute(f"PRAGMA user_version={i + 1}")
+                if self.db.execute("PRAGMA foreign_key_check").fetchone():
+                    raise sqlite3.IntegrityError("Broken reference")
         except Exception:
             self.db.close()
             raise

@@ -191,6 +191,11 @@ class ReadOnly(unittest.TestCase):
                 self.assertEqual(w.sessions.model.rowCount(), 3)
                 self.assertEqual(w.monitor.error, "permission" if code == 403 else None)
                 self.assertEqual(w.users.model.item(0, 8).text(), "100 B")
+            self.assertEqual(w.users.model.item(0, 19).text(), "0 B")
+            self.assertEqual(
+                w.store.db.execute("SELECT count(*) FROM observations").fetchone()[0], 4
+            )
+            self.assertFalse(w.monitor.account_error)
             w.disconnect_router()
             self.assertEqual(w.sessions.model.rowCount(), 0)
             w.close()
@@ -258,6 +263,18 @@ class MonitorTests(unittest.TestCase):
         loop.exec()
         timer.stop()
         self.assertTrue(until())
+
+    def test_accounting_error_does_not_close_connection(self):
+        from unittest.mock import patch
+
+        self.s.release.set()
+        with patch("accounting.ingest", side_effect=OSError("full")):
+            self.m.refresh()
+            self.spin(lambda: not self.m.task)
+        self.assertIs(self.w.session, self.s)
+        self.assertEqual(self.m.account_error, "storage")
+        self.assertIn("ثبت نشد", self.w.users.summary.text())
+        self.assertEqual(self.w.users.model.rowCount(), 2)
 
     def test_auto_and_backoff(self):
         self.m.refresh()
