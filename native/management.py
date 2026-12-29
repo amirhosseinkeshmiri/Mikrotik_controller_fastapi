@@ -348,6 +348,13 @@ class Manager(QObject):
                         enabled = u.access != Access.DISABLED
                     if i == 5:
                         enabled = bool(u.sessions)
+                if i == 6 and getattr(w.session, "native_api", False) is True:
+                    enabled = False
+                    a.setToolTip(
+                        "API reset unverified"
+                        if w.en
+                        else "بازنشانی در API تأیید نشده است"
+                    )
                 a.setEnabled(enabled)
         w.buttons[1].setEnabled(bool(w.session and not self.busy))
 
@@ -369,6 +376,13 @@ class Manager(QObject):
         action = ACTIONS[i]
         if i in (0, 1):
             editor = Editor(w, u if i else None, w.monitor.last)
+            if getattr(w.session, "native_api", False) is True:
+                editor.mode.setEnabled(False)
+                editor.mode.setToolTip(
+                    "API profile copy unverified"
+                    if w.en
+                    else "کپی پروفایل در API تأیید نشده است"
+                )
             if not editor.exec():
                 editor.fields["password"].clear()
                 editor.deleteLater()

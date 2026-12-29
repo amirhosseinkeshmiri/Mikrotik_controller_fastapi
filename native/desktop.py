@@ -28,6 +28,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from threading import Event
+from dataclasses import replace
+from PySide6.QtWidgets import QInputDialog, QFileDialog, QPlainTextEdit
+from PySide6.QtGui import QAction
+from native_api import Api, METHODS, PORTS, probe, context
+from hotspot import Router
 from main import Window
 from storage import Store, Vault, data_dir
 from phase05 import Reports, Backups
@@ -39,7 +45,28 @@ from management import Manager
 from desktop_messages import ERRORS
 
 
+class Diagnostics(QThread):
+    def run(self):
+        self.rows = []
+        for port in dict.fromkeys((443, 8728, 8729, 8291, self.port)):
+            if self.stop.is_set():
+                break
+            tls = port in (443, 8729) or (
+                port == self.port and self.method != 2 and port not in (8291, 8728)
+            )
+            self.rows.append(
+                (
+                    port,
+                    probe(
+                        self.host, port, tls, min(3, self.timeout), self.ca, self.stop
+                    ),
+                )
+            )
+
+
 class Login(QThread):
+    client = None
+
     def run(self):
         self.session: Transport | None = None
         self.error = "network"
@@ -57,8 +84,27 @@ class Login(QThread):
                     self.error = "missing"
                     return
             self.error = "network"
-            session = Rest()
+            if self.method == 0:
+                session = Rest()
+                session.detailed = True
+                session.timeout = self.timeout
+                if self.ca:
+                    session.context = context(self.ca)
+            else:
+                session = Api(self.method == 1, self.timeout, self.ca, self.ack)
+            self.client = session
+            if self.stop.is_set():
+                raise ConnectionFailure("cancel")
             self.identity = session.open(*self.target, self.password)
+            if (
+                isinstance(getattr(session, "router", None), Router)
+                and self.method == 0
+                and not self.stop.is_set()
+            ):
+                session.read_version()
+            if self.stop.is_set():
+                session.close()
+                raise ConnectionFailure("cancel")
             self.session = session
             self.error = "connected"
             if self.save:
@@ -127,11 +173,11 @@ class Desktop(QMainWindow):
         self.lang.setCurrentIndex(store.language())
         self.lang.currentIndexChanged.connect(self.change_language)
         for i in range(7):
-            a = self.menuBar().addAction(str(i))
+            a = QAction(str(i), self)
+            self.nav.addAction(a)
             a.triggered.connect(lambda checked=False, n=i: self.navigate(n))
             self.actions_nav.append(a)
             if i < 5:
-                self.nav.addAction(a)
                 a.setCheckable(True)
 
         self.nav.addSeparator()
@@ -152,7 +198,32 @@ class Desktop(QMainWindow):
         self.user.textChanged.connect(lambda: self.password.clear())
         self.password.setEchoMode(QLineEdit.Password)
         self.method = QComboBox()
-        self.method.addItem("HTTPS REST")
+        self.method.addItems(["HTTPS REST", "API-SSL", "API"])
+        self.method.currentIndexChanged.connect(self.method_changed)
+        self.method.setLayoutDirection(Qt.LeftToRight)
+        self.ca = ""
+        self.timeout = QSpinBox()
+        self.timeout.setRange(1, 30)
+        self.timeout.setValue(8)
+        self.timeout.setSuffix(" s")
+        self.cert = QPushButton()
+        self.cert.clicked.connect(self.certificate)
+        self.diagnose = QPushButton()
+        self.diagnose.clicked.connect(self.diagnostics)
+        self.abort = QPushButton()
+        self.abort.clicked.connect(self.cancel_job)
+        self.more = QPushButton()
+        self.more.setCheckable(True)
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setLayoutDirection(Qt.LeftToRight)
+        self.details.setMaximumHeight(110)
+        self.details.hide()
+        self.more.toggled.connect(self.details.setVisible)
+        self.outcome = QLabel()
+        self.outcome.setTextFormat(Qt.PlainText)
+        self.outcome.setWordWrap(True)
+        self.outcome.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.labels = []
         for i, w in enumerate(
             (self.host, self.port, self.method, self.user, self.password)
@@ -179,6 +250,10 @@ class Desktop(QMainWindow):
             self.buttons.append(b)
             line.addWidget(b)
         line.addStretch()
+        for b in (self.timeout, self.cert, self.diagnose, self.abort, self.more):
+            line.addWidget(b)
+        root.addWidget(self.outcome)
+        root.addWidget(self.details)
         self.tabs = QTabWidget()
         root.addWidget(self.tabs)
         self.discovery = Window()
@@ -204,9 +279,9 @@ class Desktop(QMainWindow):
 
     def reload(self):
         self.saved.clear()
-        for profile in self.store.profiles():
-            _, host, port, user = profile
-            self.saved.addItem(f"\u2066{host} · {port} · {user} · HTTPS REST\u2069")
+        for profile in self.store.entries():
+            _, host, port, user, method = profile
+            self.saved.addItem(f"\u2066{host} · {port} · {user} · {method}\u2069")
             self.saved.item(self.saved.count() - 1).setData(Qt.UserRole, profile)
 
     def navigate(self, i):
@@ -223,13 +298,14 @@ class Desktop(QMainWindow):
             self.account_settings()
         elif i == 6:
             from PySide6.QtWidgets import QTextBrowser
-            dialog=QDialog(self)
-            dialog.setWindowTitle(self.actions_nav[6].text()+" · "+VERSION)
-            layout=QVBoxLayout(dialog)
-            text=QTextBrowser()
+
+            dialog = QDialog(self)
+            dialog.setWindowTitle(self.actions_nav[6].text() + " · " + VERSION)
+            layout = QVBoxLayout(dialog)
+            text = QTextBrowser()
             text.setPlainText(GUIDE[self.en])
             layout.addWidget(text)
-            dialog.resize(700,500)
+            dialog.resize(700, 500)
             dialog.exec()
             dialog.deleteLater()
 
@@ -297,8 +373,21 @@ class Desktop(QMainWindow):
     def translate(self):
         self.en = bool(self.lang.currentIndex())
         self.setLayoutDirection(Qt.LeftToRight if self.en else Qt.RightToLeft)
+        self.method.setItemText(
+            2, "API (unencrypted)" if self.en else "API (بدون رمزنگاری)"
+        )
+        self.cert.setText(
+            ("Trusted CA" if self.en else "گواهی اعتماد") + (" ✓" if self.ca else "")
+        )
+        self.timeout.setPrefix("Timeout " if self.en else "مهلت ")
+        self.diagnose.setText("Diagnostics" if self.en else "بررسی اتصال")
+        self.abort.setText("Cancel" if self.en else "لغو")
+        self.more.setText("Details" if self.en else "جزئیات")
         self.setWindowTitle(
-            ("MikroTik HotSpot Manager" if self.en else "مدیریت هات‌اسپات میکروتیک")+" · "+VERSION
+            ("MikroTik HotSpot Manager" if self.en else "مدیریت هات‌اسپات میکروتیک")
+            + " · ⁦"
+            + VERSION
+            + "⁩"
         )
         nav = (
             "Router Connection|Users|Online Sessions|Usage Reports|Backup and Restore|Settings|Help"
@@ -333,7 +422,18 @@ class Desktop(QMainWindow):
 
     def set_state(self, state):
         self.state = state
-        message = MESSAGES[state][self.en]
+        message = MESSAGES.get(state, ERRORS["response"])[self.en]
+        if state in ERRORS and state not in (
+            "busy",
+            "diagnosed",
+            "cancel",
+            "reconnecting",
+            "tcp",
+            "tls_ok",
+        ):
+            message = (
+                "Connection failed · " if self.en else "اتصال ناموفق · "
+            ) + message
         if self.session and self.monitor.error:
             message = ERRORS.get(self.monitor.error, ERRORS["response"])[self.en]
         if self.session:
@@ -342,8 +442,16 @@ class Desktop(QMainWindow):
             message += " · " + MESSAGES["vault"][self.en]
         if self.manager.busy:
             message += " · Processing…" if self.en else " · در حال بررسی…"
+        target = f"⁦{self.host.text()}:{self.port.value()}⁩ · {self.method.currentText()}"
+        if self.session and isinstance(getattr(self.session, "version", None), str):
+            message += " · RouterOS " + self.session.version
+        self.outcome.setText(target + " · " + message)
         self.statusBar().showMessage(message)
         idle = not self.job and not self.session
+        self.diagnose.setEnabled(idle)
+        self.abort.setEnabled(bool(self.job))
+        self.cert.setEnabled(idle and self.method.currentIndex() != 2)
+        self.timeout.setEnabled(idle)
         self.form.setEnabled(idle)
         self.saved.setEnabled(idle)
         for i, b in enumerate(self.buttons):
@@ -358,8 +466,15 @@ class Desktop(QMainWindow):
     def neighbor(self, row, col):
         if self.job or self.session:
             return
-        ip = self.discovery.table.item(row, 1).text().split(",")[0]
-        self.fill(ip, 443, "")
+        ip = (
+            (
+                self.discovery.table.item(row, 1).text()
+                or self.discovery.table.item(row, 8).text()
+            )
+            .split(",")[0]
+            .strip()
+        )
+        self.fill(ip, PORTS[self.method.currentIndex()], "")
 
     def fill(self, host, port, user):
         self.password.clear()
@@ -370,7 +485,102 @@ class Desktop(QMainWindow):
         self.set_state("idle")
 
     def load_profile(self, item):
-        self.fill(*item.data(Qt.UserRole)[1:])
+        _, host, port, user, method = item.data(Qt.UserRole)
+        self.method.setCurrentIndex(METHODS.index(method))
+        self.fill(host, port, user)
+
+    def method_changed(self, i):
+        self.port.setValue(PORTS[i])
+        self.password.clear()
+        self.remember.setChecked(False)
+        self.details.clear()
+        self.set_state("idle")
+
+    def certificate(self):
+        if self.ca:
+            self.ca = ""
+        else:
+            self.ca = QFileDialog.getOpenFileName(
+                self, self.cert.text(), "", "PEM (*.pem *.crt *.cer)"
+            )[0]
+        self.cert.setToolTip(self.ca)
+        self.translate()
+
+    def cancel_job(self):
+        if self.job:
+            self.job.stop.set()
+            if isinstance(self.job, Login) and self.job.client:
+                self.job.client.close()
+
+    def diagnostics(self):
+        if self.job or self.session:
+            return
+        try:
+            host, port, _ = endpoint(self.host.text(), self.port.value(), "probe")
+        except ValueError:
+            return self.set_state("invalid")
+        j = self.job = Diagnostics(self)
+        j.host, j.port, j.method, j.ca, j.timeout, j.stop = (
+            host,
+            port,
+            self.method.currentIndex(),
+            self.ca,
+            self.timeout.value(),
+            Event(),
+        )
+        j.finished.connect(self.probed)
+        self.set_state("busy")
+        j.start()
+
+    def probed(self):
+        j = self.job
+        self.job = None
+        self.details.setPlainText(
+            "\n".join(
+                f"{j.host}:{port} · {key} · {ERRORS[key][self.en]}"
+                for port, key in j.rows
+            )
+        )
+        self.more.setChecked(True)
+        self.set_state("cancel" if j.stop.is_set() else "diagnosed")
+        j.deleteLater()
+
+    def reconcile(self, session):
+        import accounting, uuid
+
+        router = session.router
+        if not isinstance(router, Router):
+            return True
+        key = accounting.identity(router) if router.fingerprint else None
+        rows = self.store.db.execute(
+            "SELECT id,identity,endpoint,evidence FROM devices WHERE identity=? OR endpoint=? OR evidence=?",
+            (
+                router.identity,
+                __import__("json").dumps([router.host, router.port]),
+                key,
+            ),
+        ).fetchall()
+        if key and (not rows or any(row[3] == key for row in rows)):
+            return True
+        items = [("New independent history" if self.en else "تاریخچهٔ مستقل جدید")] + [
+            f"#{i} · {name} · {address}" for i, name, address, _ in rows
+        ]
+        label = (
+            "Verify physical identity independently. Link only the same router. Plain API cannot authenticate the device."
+            if self.en
+            else "هویت فیزیکی را مستقل بررسی کنید. فقط همان دستگاه را پیوند دهید. API ساده هویت را اثبات نمی‌کند."
+        )
+        dlg = QInputDialog(self)
+        dlg.setWindowTitle(f"RouterOS · {router.identity} · {router.host}:{router.port}")
+        dlg.setLabelText(label)
+        dlg.setComboBoxItems(items)
+        dlg.setComboBoxEditable(False)
+        if not dlg.exec():
+            return False
+        index = items.index(dlg.textValue())
+        evidence = rows[index - 1][3] if index else key or uuid.uuid4().hex
+        session.router = replace(router, ledger=evidence)
+        return True
 
     def target(self):
         return endpoint(self.host.text(), self.port.value(), self.user.text())
@@ -378,7 +588,7 @@ class Desktop(QMainWindow):
     def save_profile(self):
         try:
             target = self.target()
-            self.store.save(*target)
+            self.store.save(*target, METHODS[self.method.currentIndex()])
             self.reload()
             self.set_state("saved")
         except ValueError:
@@ -397,12 +607,38 @@ class Desktop(QMainWindow):
             return
         try:
             target = self.target()
-            profile = next((p for p in self.store.profiles() if p[1:] == target), None)
+            method = self.method.currentIndex()
+            if method == 2 and operation == "connect":
+                warning = "ارتباط API بدون رمزنگاری است. ناظران شبکه می‌توانند رمز و ترافیک مدیریت را ببینند. فقط روی شبکهٔ مورد اعتماد ادامه دهید."
+                if self.en:
+                    warning += "\nUnencrypted API exposes credentials and management traffic to network observers. Continue?"
+                if (
+                    QMessageBox.warning(
+                        self,
+                        "API",
+                        warning,
+                        QMessageBox.Yes | QMessageBox.Cancel,
+                        QMessageBox.Cancel,
+                    )
+                    != QMessageBox.Yes
+                ):
+                    return
+            profile = next(
+                (
+                    p[:4]
+                    for p in self.store.entries()
+                    if p[1:] == (*target, METHODS[method])
+                ),
+                None,
+            )
             if not profile and (operation == "forget" or not self.password.text()):
                 self.set_state("missing")
                 return
             if self.remember.isChecked() and not profile:
-                profile = (self.store.save(*target), *target)
+                profile = (
+                    self.store.save(*target, METHODS[self.method.currentIndex()]),
+                    *target,
+                )
                 self.reload()
         except ValueError:
             self.set_state("invalid")
@@ -411,6 +647,13 @@ class Desktop(QMainWindow):
             self.set_state("database")
             return
         self.job = Login(self)
+        self.job.stop = Event()
+        self.job.method, self.job.timeout, self.job.ca, self.job.ack = (
+            method,
+            self.timeout.value(),
+            self.ca,
+            method == 2,
+        )
         self.job.operation = operation
         self.job.target = target
         self.job.profile = profile
@@ -418,13 +661,30 @@ class Desktop(QMainWindow):
         self.password.clear()
         self.job.save = self.remember.isChecked()
         self.job.finished.connect(self.finished)
-        self.set_state("busy")
+        self.set_state("reconnecting" if self.state in ERRORS else "busy")
         self.job.start()
 
     def finished(self):
         job = self.job
+        if job.stop.is_set():
+            if job.session:
+                job.session.close()
+            job.session = None
+            job.error = "cancel"
+        if job.session:
+            try:
+                approved = self.reconcile(job.session)
+            except Exception:
+                approved = False
+            if not approved:
+                job.session.close()
+                job.session = None
+                job.error = "cancel"
         self.job = None
         self.session = job.session
+        self.details.setPlainText(
+            f"{METHODS[job.method]} {job.target[0]}:{job.target[1]} · {job.error} · {MESSAGES.get(job.error, ERRORS['response'])[self.en]}"
+        )
         self.identity = getattr(job, "identity", "")
         self.warning = job.warning
         self.set_state(job.error)
@@ -481,12 +741,15 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setApplicationVersion(VERSION)
     from PySide6.QtGui import QIcon
+
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("hotspot.ico"))))
     font(app)
     if "--smoke" in sys.argv:
-        if sys.platform=="win32" and getattr(sys,"frozen",False):
+        if sys.platform == "win32" and getattr(sys, "frozen", False):
             import sqlite3
-            if sqlite3.sqlite_version_info < (3,51,3):sys.exit(4)
+
+            if sqlite3.sqlite_version_info < (3, 51, 3):
+                sys.exit(4)
         from accounting import periods
         from datetime import datetime, timezone
 
@@ -503,7 +766,7 @@ if __name__ == "__main__":
                 key = (uuid.uuid4().hex, "localhost", 443, "smoke")
                 vault = Vault()
                 try:
-                    secret=uuid.uuid4().hex
+                    secret = uuid.uuid4().hex
                     vault.access(key, "save", secret)
                     if vault.access(key, "read") != secret:
                         sys.exit(2)
@@ -517,7 +780,11 @@ if __name__ == "__main__":
             import reports
 
             reports.export(Path(d) / "smoke.xlsx", [])
-            archive.backup(window.store.path, Path(d) / "smoke.hsm", __import__("secrets").token_hex(16))
+            archive.backup(
+                window.store.path,
+                Path(d) / "smoke.hsm",
+                __import__("secrets").token_hex(16),
+            )
             window.lang.setCurrentIndex(1)
             window.close()
             sys.exit(int(not getattr(sys, "frozen", False)))

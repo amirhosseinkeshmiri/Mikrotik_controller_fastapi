@@ -103,15 +103,22 @@ class Store:
             "SELECT id,host,port,username FROM routers WHERE method='https' ORDER BY host,username"
         ).fetchall()
 
-    def save(self, host, port, user):
+    def entries(self):
+        return self.db.execute(
+            "SELECT id,host,port,username,method FROM routers WHERE method IN ('https','api','api-ssl') ORDER BY host,username,method"
+        ).fetchall()
+
+    def save(self, host, port, user, method="https"):
+        if method not in ("https", "api", "api-ssl"):
+            raise ValueError
         with WRITE_GATE, self.db:
             self.db.execute(
-                "INSERT INTO routers VALUES (?,?,?,?,'https') ON CONFLICT(host,port,username,method) DO NOTHING",
-                (uuid.uuid4().hex, host, port, user),
+                "INSERT INTO routers VALUES (?,?,?,?,?) ON CONFLICT(host,port,username,method) DO NOTHING",
+                (uuid.uuid4().hex, host, port, user, method),
             )
             return self.db.execute(
-                "SELECT id FROM routers WHERE host=? AND port=? AND username=? AND method='https'",
-                (host, port, user),
+                "SELECT id FROM routers WHERE host=? AND port=? AND username=? AND method=?",
+                (host, port, user, method),
             ).fetchone()[0]
 
 

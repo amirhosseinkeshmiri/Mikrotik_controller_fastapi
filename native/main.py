@@ -3,9 +3,20 @@ import sys
 from threading import Event
 
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
-    QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QHBoxLayout,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 from discovery import adapters, discover
 
 
@@ -39,13 +50,15 @@ class Window(QMainWindow):
             self.buttons.append(b)
         bar.addWidget(self.passive)
         bar.addWidget(self.lang)
-        self.table = QTableWidget(0, 8)
+        self.table = QTableWidget(0, 9)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.verticalHeader().setDefaultSectionSize(24)
         layout.addWidget(self.table)
         self.nic.currentIndexChanged.connect(self.invalidate)
+        for i, width in enumerate((158, 122, 110, 125, 155, 100, 105, 182, 155)):
+            self.table.setColumnWidth(i, width)
         self.resize(1100, 440)
         self.lang.currentIndexChanged.connect(self.translate)
         self.refresh()
@@ -55,18 +68,27 @@ class Window(QMainWindow):
         self.en = bool(self.lang.currentIndex())
         self.setLayoutDirection(Qt.LeftToRight if self.en else Qt.RightToLeft)
         self.setWindowTitle("Router Discovery · V2" if self.en else "کشف روتر · نسخهٔ ۲")
-        labels = ["Start", "Stop", "Refresh", "Export diagnostics", "Passive only"] if self.en else [
-            "شروع", "توقف", "بازخوانی", "ذخیرهٔ گزارش", "فقط شنود"]
+        labels = (
+            ["Start", "Stop", "Refresh", "Export diagnostics", "Passive only"]
+            if self.en
+            else ["شروع", "توقف", "بازخوانی", "ذخیرهٔ گزارش", "فقط شنود"]
+        )
         for button, label in zip(self.buttons + [self.passive], labels):
             button.setText(label)
-        self.table.setHorizontalHeaderLabels(("MAC Address|IP Address|Identity|RouterOS Version|Board|Platform|Uptime (s)|Last Seen (UTC)"
-            if self.en else "نشانی مک|نشانی IP|نام روتر|نسخهٔ RouterOS|برد|پلتفرم|کارکرد (ثانیه)|آخرین مشاهده (UTC)").split("|"))
+        self.table.setHorizontalHeaderLabels(
+            (
+                "MAC Address|IPv4|Identity|RouterOS Version|Board|Platform|Uptime|Last Seen (UTC)|IPv6"
+                if self.en
+                else "نشانی مک|IPv4|نام روتر|نسخهٔ RouterOS|برد|پلتفرم|کارکرد|آخرین مشاهده (UTC)|IPv6"
+            ).split("|")
+        )
         self.status()
 
     def invalidate(self):
-        self.stats={}
+        self.stats = {}
         self.table.setRowCount(0)
-        if hasattr(self,"en"):self.status()
+        if hasattr(self, "en"):
+            self.status()
 
     def refresh(self):
         old = self.nic.currentData()
@@ -86,10 +108,15 @@ class Window(QMainWindow):
             self.status()
 
     def start(self):
-        if self.worker or not self.nic.currentData():return
+        if self.worker or not self.nic.currentData():
+            return
         if self.nic.currentData() not in adapters():
             self.refresh()
-            self.statusBar().showMessage("Adapter changed. Select again." if self.en else "کارت تغییر کرد. دوباره انتخاب کنید.")
+            self.statusBar().showMessage(
+                "Adapter changed. Select again."
+                if self.en
+                else "کارت تغییر کرد. دوباره انتخاب کنید."
+            )
             return
         self.invalidate()
         self.worker = Scan(self)
@@ -119,50 +146,115 @@ class Window(QMainWindow):
         self.stats = stats
         self.table.setRowCount(len(rows))
         for i, row in enumerate(rows.values()):
-            for j, key in enumerate(("mac", "ip", "identity", "version", "board", "platform", "uptime", "seen")):
+            row = row.copy()
+            addresses = [x.strip() for x in row.get("ip", "").split(",") if x.strip()]
+            row["ip"] = ", ".join(a for a in addresses if ":" not in a)
+            row["v6"] = ", ".join(a for a in addresses if ":" in a)
+            if row.get("uptime", "").isdigit():
+                from datetime import timedelta
+
+                row["uptime"] = (
+                    str(timedelta(seconds=int(row["uptime"])))
+                    .replace(" days, ", "d ")
+                    .replace(" day, ", "d ")
+                )
+            for j, key in enumerate(
+                (
+                    "mac",
+                    "ip",
+                    "identity",
+                    "version",
+                    "board",
+                    "platform",
+                    "uptime",
+                    "seen",
+                    "v6",
+                )
+            ):
                 value = row.get(key, "")
                 cell = self.table.item(i, j)
                 if not cell or cell.text() != value:
                     item = QTableWidgetItem(value)
-                    if j in (0,1,3,6,7):
-                        item.setData(Qt.TextAlignmentRole, Qt.AlignLeft | Qt.AlignVCenter | Qt.AlignAbsolute)
+                    item.setToolTip(value)
+                    if j in (0, 1, 3, 6, 7, 8):
+                        item.setData(
+                            Qt.TextAlignmentRole,
+                            Qt.AlignLeft | Qt.AlignVCenter | Qt.AlignAbsolute,
+                        )
                     self.table.setItem(i, j, item)
-        self.table.resizeColumnsToContents()
+
         self.status()
 
     def status(self):
         state = 2 if self.worker else int(bool(self.nic.count()))
-        title = (["No adapter", "Idle", "Listening"] if self.en else
-                 ["کارت شبکه یافت نشد", "آماده", "در حال شنود"])[state]
+        title = (
+            ["No adapter", "Idle", "Listening"]
+            if self.en
+            else ["کارت شبکه یافت نشد", "آماده", "در حال شنود"]
+        )[state]
         unit = "routers" if self.en else "روتر"
-        self.statusBar().showMessage(f"{title} · {self.table.rowCount()} {unit} · UDP {self.stats.get('received', 0)} · "
-                                     + " ".join(self.stats.get("errors", [])))
-        hint=""
-        if any(e.startswith("bind/") for e in self.stats.get("errors",[])):
-            hint="Close other UDP 5678 listeners and retry." if self.en else "برنامهٔ دیگر روی UDP 5678 را ببندید و دوباره امتحان کنید."
+        self.statusBar().showMessage(
+            f"{title} · {self.table.rowCount()} {unit} · UDP {self.stats.get('received', 0)} · "
+            + " ".join(self.stats.get("errors", []))
+        )
+        hint = ""
+        if any(e.startswith("bind/") for e in self.stats.get("errors", [])):
+            hint = (
+                "Close other UDP 5678 listeners and retry."
+                if self.en
+                else "برنامهٔ دیگر روی UDP 5678 را ببندید و دوباره امتحان کنید."
+            )
         elif self.stats.get("unscoped"):
-            hint="Missing interface index. Refresh adapters." if self.en else "شناسهٔ کارت دریافت نشد. کارت‌ها را بازخوانی کنید."
-        elif not self.table.rowCount() and self.stats.get("seconds",0)>=10:
-            hint="Check LAN adapter and MNDP permissions." if self.en else "کارت شبکهٔ محلی و مجوز MNDP را بررسی کنید."
-        if hint:self.statusBar().showMessage(self.statusBar().currentMessage()+" · "+hint)
+            hint = (
+                "Missing interface index. Refresh adapters."
+                if self.en
+                else "شناسهٔ کارت دریافت نشد. کارت‌ها را بازخوانی کنید."
+            )
+        elif not self.table.rowCount() and self.stats.get("seconds", 0) >= 10:
+            hint = (
+                "Check LAN adapter and MNDP permissions."
+                if self.en
+                else "کارت شبکهٔ محلی و مجوز MNDP را بررسی کنید."
+            )
+        if hint:
+            self.statusBar().showMessage(
+                self.statusBar().currentMessage() + " · " + hint
+            )
         self.buttons[3].setEnabled(bool(self.stats))
 
     def export(self):
-        path, _ = QFileDialog.getSaveFileName(self, self.buttons[3].text(), "diagnostics.json", "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, self.buttons[3].text(), "diagnostics.json", "JSON (*.json)"
+        )
         if path:
             try:
                 from pathlib import Path
-                if Path(path).suffix.lower()!=".json" or Path(path).name.lower()=="schedule.json":raise OSError
+
+                if (
+                    Path(path).suffix.lower() != ".json"
+                    or Path(path).name.lower() == "schedule.json"
+                ):
+                    raise OSError
                 with open(path, "x", encoding="utf8") as file:
-                    json.dump(dict(self.stats, routers=self.table.rowCount()), file, indent=2)
+                    json.dump(
+                        dict(self.stats, routers=self.table.rowCount()), file, indent=2
+                    )
             except OSError:
-                QMessageBox.warning(self, "JSON", "Choose a new JSON filename" if self.en else "نام تازه با پسوند JSON انتخاب کنید")
+                QMessageBox.warning(
+                    self,
+                    "JSON",
+                    "Choose a new JSON filename"
+                    if self.en
+                    else "نام تازه با پسوند JSON انتخاب کنید",
+                )
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = Window()
     if "--smoke" in sys.argv:
-        sys.exit(int(not getattr(sys, "frozen", False) or window.table.columnCount() != 8))
+        sys.exit(
+            int(not getattr(sys, "frozen", False) or window.table.columnCount() != 9)
+        )
     window.show()
     sys.exit(app.exec())

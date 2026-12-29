@@ -71,6 +71,7 @@ class Router:
     port: int
     identity: str
     fingerprint: str = ""
+    ledger: str = ""
 
 
 @dataclass(frozen=True)

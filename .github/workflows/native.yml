@@ -1,4 +1,4 @@
-name: HotSpot Manager 2.0.0-rc.1
+name: HotSpot Manager 2.0.0-rc.2
 on:
   push:
     branches: [v2/native-desktop]

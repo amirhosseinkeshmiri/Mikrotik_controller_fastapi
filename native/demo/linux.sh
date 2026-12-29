@@ -60,12 +60,12 @@ cp -a AppDir/usr/libexec deb/usr/lib/$id
 ln -sf ../lib/$id/HotSpotManager deb/usr/bin/$id
 cat > deb/DEBIAN/control <<CONTROL
 Package: $id
-Version: 2.0.0~rc.1-1+demo.${GITHUB_RUN_NUMBER:-1}.${GITHUB_RUN_ATTEMPT:-1}
+Version: 2.0.0~rc.2-1+demo.${GITHUB_RUN_NUMBER:-1}.${GITHUB_RUN_ATTEMPT:-1}
 Architecture: amd64
 Maintainer: HotSpot Manager <amirhosseinkeshmiri@users.noreply.github.com>
 Depends: libc6 (>= 2.39), libgl1, libegl1, libx11-6, libx11-xcb1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libfontconfig1, libglib2.0-0t64, ca-certificates
 Recommends: gnome-keyring
-Description: MikroTik HotSpot Manager 2.0.0-rc.1
+Description: MikroTik HotSpot Manager 2.0.0-rc.2
  Native HotSpot desktop and local accounting. Private testing channel.
 CONTROL
 dpkg-deb --root-owner-group -Zxz -z4 --build deb "../release/$base-amd64.deb"

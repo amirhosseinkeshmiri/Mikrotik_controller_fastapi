@@ -85,6 +85,7 @@ def decimal(n):
 
 
 def identity(router):
+    if router.ledger:return router.ledger
     if not router.fingerprint:
         raise ValueError("No verified connection identity")
     return sha256(

@@ -97,7 +97,7 @@ def validate(file):
         )
         require(
             not db.execute(
-                "SELECT 1 FROM routers WHERE method!='https' OR port NOT BETWEEN 1 AND 65535"
+                "SELECT 1 FROM routers WHERE method NOT IN ('https','api-ssl','api') OR port NOT BETWEEN 1 AND 65535"
             ).fetchone()
         )
 

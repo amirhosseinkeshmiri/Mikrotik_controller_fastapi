@@ -61,6 +61,8 @@ class VerifiedConnection(http.client.HTTPSConnection):
 
 class Rest:
     def __init__(self, cafile=None):
+        self.timeout = 8
+        self.detailed = False
         self.context = ssl.create_default_context(cafile=cafile)
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.client = None
@@ -72,7 +74,9 @@ class Rest:
         host, port, user = endpoint(host, port, user)
         if not password:
             raise ConnectionFailure("auth")
-        client = VerifiedConnection(host, port, timeout=8, context=self.context)
+        client = VerifiedConnection(
+            host, port, timeout=self.timeout, context=self.context
+        )
         try:
             client.connect()
             token = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
@@ -110,16 +114,61 @@ class Rest:
             self.client = client
             self._authorization = auth
             return name
+        except (
+            ssl.SSLError,
+            ConnectionRefusedError,
+            ConnectionResetError,
+            http.client.BadStatusLine,
+        ) as exc:
+            from native_api import reason
+
+            if isinstance(exc, ssl.SSLError) and not self.detailed:
+                raise ConnectionFailure("tls") from None
+            raise ConnectionFailure(
+                "terminated"
+                if isinstance(exc, http.client.RemoteDisconnected)
+                else "protocol"
+                if isinstance(exc, http.client.BadStatusLine)
+                else reason(exc)
+            ) from None
         except TimeoutError:
             raise ConnectionFailure("timeout") from None
-        except ssl.SSLError:
-            raise ConnectionFailure("tls") from None
         except (ValueError, RecursionError):
             raise ConnectionFailure("response") from None
         except (OSError, http.client.HTTPException):
             raise ConnectionFailure("network") from None
         finally:
             if not self.client:
+                client.close()
+
+    def read_version(self):
+        client = self.client
+        try:
+            client.request(
+                "GET",
+                "/rest/system/resource?.proplist=version",
+                headers={"Authorization": self._authorization},
+            )
+            response = client.getresponse()
+            if response.status == 200:
+                data = json.loads(response.read(65536))
+                if isinstance(data, list):
+                    data = data[0]
+                value = data["version"]
+                if isinstance(value, str) and value.isprintable() and len(value) <= 100:
+                    self.version = value
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            OSError,
+            http.client.HTTPException,
+            RecursionError,
+        ):
+            pass
+        finally:
+            if client:
                 client.close()
 
     def snapshot(self, stop):
@@ -208,8 +257,9 @@ class Rest:
             raise ConnectionFailure(
                 "permission" if response.status in (401, 403) else "network"
             )
-        raw=response.read(65537)
-        if len(raw)>65536:raise ConnectionFailure("response")
+        raw = response.read(65537)
+        if len(raw) > 65536:
+            raise ConnectionFailure("response")
         identity = json.loads(raw)
         if isinstance(identity, list) and len(identity) == 1:
             identity = identity[0]

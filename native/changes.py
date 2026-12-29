@@ -242,6 +242,10 @@ def execute(path, session, token, router, req, confirm):
 
 def perform(db, session, token, router, req, confirm):
     action = req.action
+    if getattr(session, "native_api", False) is True and (
+        action == "reset" or req.speed is not None
+    ):
+        raise ConnectionFailure("unsupported")
     require(action in ACTIONS)
 
     def read():
