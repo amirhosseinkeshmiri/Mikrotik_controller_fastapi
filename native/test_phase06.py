@@ -81,3 +81,81 @@ class Candidate(unittest.TestCase):
                 for s in ("5678", "www-ssl", "rest-api", "XLSX"):
                     self.assertIn(s, guide)
             w.close()
+
+    def test_hostname_expiry_permission_reconnect(self):
+        from datetime import datetime, timedelta, timezone
+        from test_phase01 import Handler, ThreadingHTTPServer, Thread, ssl, trustme
+
+        with tempfile.TemporaryDirectory() as d:
+            ca = trustme.CA()
+            p = Path(d) / "ca.pem"
+            ca.cert_pem.write_to_path(p)
+            for expired in [False, True]:
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                now = datetime.now(timezone.utc)
+                ca.issue_cert(
+                    "localhost",
+                    not_before=now - timedelta(days=5),
+                    not_after=now + timedelta(days=-1 if expired else 2),
+                ).configure_cert(context)
+                with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+                    server.socket = context.wrap_socket(server.socket, server_side=True)
+                    server.calls = []
+                    Thread(target=server.serve_forever, daemon=True).start()
+                    r = Rest(str(p))
+                    try:
+                        for status in [200, 403, 200]:
+                            server.code = status
+                            if expired or status == 403:
+                                with self.assertRaisesRegex(
+                                    ConnectionFailure,
+                                    "tls" if expired else "permission",
+                                ):
+                                    r.open("localhost", server.server_port, "u", "p")
+                            else:
+                                self.assertEqual(
+                                    r.open("localhost", server.server_port, "u", "p"),
+                                    "lab",
+                                )
+                            r.close()
+                        self.assertEqual(len(server.calls), 0 if expired else 3)
+                    finally:
+                        r.close()
+                        server.shutdown()
+
+    def test_connect_timeout(self):
+        with patch("transport.VerifiedConnection.connect", side_effect=TimeoutError):
+            with self.assertRaisesRegex(ConnectionFailure, "timeout"):
+                Rest().open("localhost", 443, "u", "p")
+
+    def test_interrupted_process(self):
+        import subprocess, sys
+        import archive
+
+        with tempfile.TemporaryDirectory() as d:
+            s = Store(Path(d))
+            f = Path(d) / "old.hsm"
+            archive.backup(s.path, f)
+            s.save("example.invalid", 443, "preserve")
+            s.db.close()
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    """import archive,os,sys
+from pathlib import Path
+p,f=map(Path,sys.argv[1:])
+archive.restore(p,f,"",archive.inspect(f))
+os._exit(37)""",
+                    str(s.path),
+                    str(f),
+                ],
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 37)
+            archive.recover(s.path)
+            s = Store(Path(d))
+            try:
+                self.assertEqual(s.profiles()[0][-1], "preserve")
+            finally:
+                s.db.close()
