@@ -1,6 +1,6 @@
 # MikroTik HotSpot Manager — Project Context
 
-This branch develops the native HotSpot user management and usage accounting application. Start with [Phase 05 scope, setup and roadmap](native/ARCHITECTURE.fa.md). The entry point is `native/desktop.py`. Physical discovery and router validation are deferred to Phase 06.
+This branch develops the native HotSpot user management and usage accounting application. Start with [Phase 06 scope, setup and roadmap](native/ARCHITECTURE.fa.md). The entry point is `native/desktop.py`. The 2.0.0-rc.1 candidate is for controlled testing. Gate B requires the [physical checklist](native/ACCEPTANCE_TEST.fa.md). Keep the stable release blocked until evidence is recorded. See the [audit](native/PHASE06.fa.md) for private build verification and limitations.
 
 ## Native V2 reporting and recovery
 

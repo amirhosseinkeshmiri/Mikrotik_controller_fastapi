@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0-rc.1 · Native V2 Phase 06
+
+- Restricted diagnostic exports to new JSON files, invalidated stale adapter selections and bounded identity rechecks.
+- Preserved column widths, reduced the initial user view to eight selectable columns and expanded bilingual offline help.
+- Serialized application writes through commit, pinned the verified SQLite 3.55.0 Windows runtime and added a cross-runner encrypted restore check.
+- Built a per-user NSIS installer with installed-app smoke, migration and preservation checks. No schema, accounting or retention changes.
+- Physical Windows and RouterOS acceptance is pending. See [release notes](native/RELEASE_NOTES.fa.md).
+
 ## Native V2 · Phase 05
 
 - Added offline Gregorian and Jalali usage reports with range coverage, searchable account generations, CSV and XLSX.
