@@ -1,0 +1,230 @@
+name: Private Demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [v2/native-desktop]
+concurrency:
+  group: private-demo-promotion
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  guard:
+    if: github.event.repository.private && github.ref == 'refs/heads/v2/native-desktop' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[publish-demo]'))
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Inspect existing release and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/demo" --jq '.[] | select(.ref=="refs/tags/demo") | .object.sha'
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="demo" or .name=="Demo") | {name,tag_name,draft,prerelease}'
+  linux:
+    needs: guard
+    if: github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libgl1
+      - run: python -m pip install -r native/requirements.txt trustme==1.2.1
+      - working-directory: native
+        run: |
+          python -m unittest -v
+          python - <<'PYTHON'
+          from pathlib import Path
+          from storage import Store
+          import archive
+          store=Store(Path("ci-db"))
+          store.save("example.invalid",443,"portability")
+          archive.backup(store.path,Path("portability.hsm"),"ci-fixture")
+          store.db.close()
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portability
+          path: native/portability.hsm
+          retention-days: 1
+  build:
+    needs: linux
+    if: github.event.repository.private
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: native
+        shell: pwsh
+    outputs:
+      url: ${{ steps.upload.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - run: python -m pip install -r requirements.txt pyinstaller==6.22.3 trustme==1.2.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: portability
+          path: native
+      - name: Windows regression tests
+        run: |
+          python -X utf8 -u -m unittest -v 2>&1 | Tee-Object -FilePath tests.txt
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Select-String -Path tests.txt -Pattern 'FAIL: |ERROR: |Error: |Exception: |File ".+\.py", line|^Ran |^FAILED|^test_' | ForEach-Object { $_.Line } | Select-Object -Last 80 | Set-Content -Encoding utf8 checks.txt
+            exit $code
+          }
+      - run: |
+          $env:QT_SCALE_FACTOR = '2'
+          python -m unittest test_phase06.Candidate.test_layout
+      - name: Package and exercise installed application
+        run: |
+          New-Item -ItemType Directory release
+          python -m PyInstaller --onedir --windowed --name HotSpotManager --icon hotspot.ico --version-file version.txt --add-data "hotspot.ico:." --add-data "fonts:fonts" --collect-all win32ctypes --collect-all keyring --collect-all tzdata desktop.py *> build.log
+          if ($LASTEXITCODE) { Get-Content build.log -Tail 20 | Set-Content checks.txt; throw 'Freeze failed' }
+          python sqlite_runtime.py *> sqlite.log
+          if ($LASTEXITCODE) { Get-Content sqlite.log -Tail 18 | Set-Content checks.txt; throw 'SQLite verification failed' }
+          python -c "import ctypes, pathlib; lib=ctypes.WinDLL(str(pathlib.Path('dist/HotSpotManager/_internal/sqlite3.dll').resolve())); exec(open('check_portability.py').read())" *> portable.log
+          if ($LASTEXITCODE) { Get-Content portable.log -Tail 18 | Set-Content checks.txt; throw 'Portability test failed' }
+          python package_rc.py *> package.log
+          if ($LASTEXITCODE) { Get-Content package.log -Tail 20 | Set-Content checks.txt; throw 'Notices failed' }
+          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $compiler)) { choco install nsis -y --no-progress }
+          & $compiler /INPUTCHARSET UTF8 setup.nsi *> nsis.log
+          if ($LASTEXITCODE) { Get-Content nsis.log -Tail 20 | Set-Content checks.txt; throw 'NSIS failed' }
+          try { ./verify.ps1 } catch { "$_" ; $_.Exception.Message,$_.ScriptStackTrace | Set-Content checks.txt; throw }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: windows-checks
+          path: native/checks.txt
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: demo-windows
+          path: native/release/*.exe
+          if-no-files-found: error
+
+  packages:
+    needs: guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: native
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Build and verify both Linux packages
+        run: |
+          set -eo pipefail
+          (
+            set -e
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libegl1 libgl1 libx11-xcb1 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-randr0 libxcb-shape0 libxcb-xinerama0 libxcb-render-util0 libxcb-image0 libxcb-util1 libxrender1 libxext6 libxi6 libfontconfig1 squashfs-tools desktop-file-utils imagemagick xvfb xauth xdotool openbox sqlite3
+            python -m pip install -r requirements.txt pyinstaller==6.22.3 trustme==1.2.1
+            bash demo/linux.sh
+            LD_LIBRARY_PATH="$PWD/dist/HotSpotManager/_internal" python -m unittest -v
+            bash -x demo/test-installed.sh
+          ) > linux.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: linux-checks
+          path: native/linux.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-linux
+          path: native/release/
+          if-no-files-found: error
+  publish:
+    needs: [linux, build, packages]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: demo-*
+          path: ready
+          merge-multiple: true
+      - name: Verify manifest and promote only this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd ready
+          mv MikroTik-HotSpot-Manager-2.0.0-rc.1-x64-Setup.exe MikroTik-HotSpot-Manager-Demo-Windows-x64-Setup.exe
+          sha256sum MikroTik-* > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cd ..
+          python3 native/demo/publish.py > publish.log 2>&1 || { tail -20 publish.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: publish-checks
+          path: publish.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-demo-${{ github.sha }}
+          path: |
+            downloaded/
+            proof.txt
+          if-no-files-found: error
+  receipt:
+    if: always() && github.event.repository.private && github.ref == 'refs/heads/v2/native-desktop' && needs.guard.result != 'skipped'
+    needs: [guard, linux, build, packages, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - uses: actions/download-artifact@v4
+        if: needs.publish.result == 'success'
+        with:
+          name: verified-demo-${{ github.sha }}
+          path: delivery
+      - uses: actions/download-artifact@v4
+        if: needs.publish.result != 'success'
+        continue-on-error: true
+        with:
+          pattern: '*-checks'
+          path: diagnostics
+          merge-multiple: true
+      - name: Transfer verified downloads to private SSH worktree
+        env:
+          RESULT: guard=${{ needs.guard.result }} base=${{ needs.linux.result }} windows=${{ needs.build.result }} linux=${{ needs.packages.result }} publish=${{ needs.publish.result }}
+        run: |
+          mkdir -p delivery
+          printf '%s\n' "$RESULT" "$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > delivery/result.txt
+          for log in diagnostics/{linux.log,checks.txt,publish.log}; do
+            if test -f "$log"; then tail -32 "$log" >> delivery/checks.txt; fi
+          done
+          if test -d delivery/downloaded; then
+            (cd delivery/downloaded && sha256sum -c SHA256SUMS && for file in MikroTik-*; do split -b 36M "$file" "$file.part-"; unlink "$file"; done)
+          fi
+          export GIT_INDEX_FILE="$RUNNER_TEMP/demo-index"
+          git add --sparse -f delivery
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          commit=$(git commit-tree "$(git write-tree)" -m "Private Demo receipt $GITHUB_SHA")
+          git push origin "$commit:refs/heads/builds/demo-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
