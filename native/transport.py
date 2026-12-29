@@ -208,7 +208,9 @@ class Rest:
             raise ConnectionFailure(
                 "permission" if response.status in (401, 403) else "network"
             )
-        identity = json.loads(response.read(65537))
+        raw=response.read(65537)
+        if len(raw)>65536:raise ConnectionFailure("response")
+        identity = json.loads(raw)
         if isinstance(identity, list) and len(identity) == 1:
             identity = identity[0]
         if (

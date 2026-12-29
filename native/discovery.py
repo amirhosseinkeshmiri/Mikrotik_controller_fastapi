@@ -97,6 +97,7 @@ def discover(adapter, stop, update, active=True, factory=QUdpSocket):
                 else:
                     row = parse(bytes(packet.data()), packet.senderAddress().toString())
                     if row and (row["mac"] in rows or len(rows) < 256):
+                        if not rows:stats["first_ms"]=round((time.monotonic()-start)*1000)
                         rows[row["mac"]] = row
                     else:
                         stats["rejected"] += 1
@@ -106,7 +107,7 @@ def discover(adapter, stop, update, active=True, factory=QUdpSocket):
             if time.monotonic() - last >= .5:
                 last = time.monotonic()
                 stats["seconds"] = round(last - start, 1)
-                update(rows.copy(), dict(stats))
+                update(rows.copy(), dict(stats,errors=stats["errors"].copy()))
     except OSError as exc:
         stats["errors"].append(f"os/{exc.errno}")
     finally:

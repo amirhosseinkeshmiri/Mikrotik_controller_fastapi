@@ -1,4 +1,5 @@
 import sys
+from helptext import GUIDE, VERSION
 import tempfile
 from pathlib import Path
 
@@ -221,13 +222,16 @@ class Desktop(QMainWindow):
         elif i == 5:
             self.account_settings()
         elif i == 6:
-            QMessageBox.information(
-                self,
-                self.actions_nav[6].text(),
-                "Double-click a neighbor or saved profile. HTTPS REST requires RouterOS 7 and a trusted certificate. Review account and session identifiers before confirming changes. ∞ means unlimited and — means unknown or not applicable.\nReports work offline. Enter YYYY-MM-DD. Custom dates include both days. Only measured intervals entirely inside the selection are summed. Partial means gaps, uncertain includes resets and crossing intervals. Search before CSV or Excel export.\nChoose a destination and apply a schedule. Automatic and safety files are plaintext. Keep encrypted manual backup passwords safe. Restore trusted HSM files only. Confirm metadata, then sign in again. The first reading establishes a new baseline."
-                if self.en
-                else "روی همسایه یا پروفایل دوبار کلیک کنید. اتصال به RouterOS ۷ و گواهی معتبر نیاز دارد. پیش از تأیید تغییر، شناسهٔ حساب و نشست را بررسی کنید. ∞ یعنی نامحدود و — یعنی نامشخص یا نامرتبط.\nگزارش آفلاین با تاریخ سال-ماه-روز کار می‌کند. ابتدا و انتهای دلخواه شامل هر دو روز است. فقط اختلاف‌های کاملاً داخل بازه جمع می‌شوند. ناقص یعنی کمبود پوشش و نامطمئن شامل عبور از مرز یا بازنشانی است. پیش از خروجی جستجو کنید.\nمقصد و زمان‌بندی را اعمال کنید. نسخهٔ ایمنی و خودکار بدون رمز است. رمز پشتیبان دستی را حفظ کنید. فقط فایل مطمئن را پس از تطبیق مشخصات بازیابی کنید. دوباره وارد شوید. نخستین خوانش مبنای تازه است.",
-            )
+            from PySide6.QtWidgets import QTextBrowser
+            dialog=QDialog(self)
+            dialog.setWindowTitle(self.actions_nav[6].text()+" · "+VERSION)
+            layout=QVBoxLayout(dialog)
+            text=QTextBrowser()
+            text.setPlainText(GUIDE[self.en])
+            layout.addWidget(text)
+            dialog.resize(700,500)
+            dialog.exec()
+            dialog.deleteLater()
 
     def account_settings(self):
         from zoneinfo import available_timezones
@@ -294,7 +298,7 @@ class Desktop(QMainWindow):
         self.en = bool(self.lang.currentIndex())
         self.setLayoutDirection(Qt.LeftToRight if self.en else Qt.RightToLeft)
         self.setWindowTitle(
-            "HotSpot Manager · V2" if self.en else "مدیریت هات‌اسپات · نسخهٔ ۲"
+            ("MikroTik HotSpot Manager" if self.en else "مدیریت هات‌اسپات میکروتیک")+" · "+VERSION
         )
         nav = (
             "Router Connection|Users|Online Sessions|Usage Reports|Backup and Restore|Settings|Help"
@@ -475,6 +479,9 @@ def font(app):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    app.setApplicationVersion(VERSION)
+    from PySide6.QtGui import QIcon
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("hotspot.ico"))))
     font(app)
     if "--smoke" in sys.argv:
         from accounting import periods
@@ -493,8 +500,9 @@ if __name__ == "__main__":
                 key = (uuid.uuid4().hex, "localhost", 443, "smoke")
                 vault = Vault()
                 try:
-                    vault.access(key, "save", "smoke")
-                    if vault.access(key, "read") != "smoke":
+                    secret=uuid.uuid4().hex
+                    vault.access(key, "save", secret)
+                    if vault.access(key, "read") != secret:
                         sys.exit(2)
                 finally:
                     vault.access(key, "forget")
@@ -506,7 +514,7 @@ if __name__ == "__main__":
             import reports
 
             reports.export(Path(d) / "smoke.xlsx", [])
-            archive.backup(window.store.path, Path(d) / "smoke.hsm", "smoke")
+            archive.backup(window.store.path, Path(d) / "smoke.hsm", __import__("secrets").token_hex(16))
             window.lang.setCurrentIndex(1)
             window.close()
             sys.exit(int(not getattr(sys, "frozen", False)))

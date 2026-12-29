@@ -79,6 +79,8 @@ class Users(QWidget):
         self.table.setSortingEnabled(True)
         self.table.sortByColumn(0, Qt.AscendingOrder)
         if not sessions:
+            for i in range(self.model.columnCount()):
+                self.table.setColumnHidden(i,i not in (0,1,2,3,6,7,8,19))
             self.table.doubleClicked.connect(self.details)
         self.table.horizontalHeader().setSectionsMovable(True)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -286,6 +288,12 @@ class Users(QWidget):
         self.model.setHorizontalHeaderLabels(
             session_headers(en) if self.sessions else headers.split("|")
         )
+        if not getattr(self,"sized",False):
+            self.initial_widths()
+            self.sized=True
+        self.translate_actions(en)
+
+    def initial_widths(self):
         self.table.resizeColumnsToContents()
         for i in range(self.model.columnCount()):
             self.table.setColumnWidth(i, max(self.table.columnWidth(i), 125))
@@ -295,6 +303,8 @@ class Users(QWidget):
             self.table.setColumnWidth(14, 195)
             self.table.setColumnWidth(21, 270)
             self.table.setColumnWidth(22, 210)
+
+    def translate_actions(self,en):
         labels = (
             "Add|Edit|Delete|Enable|Disable|Disconnect session|Reset usage|Disable + disconnect|Refresh"
             if en

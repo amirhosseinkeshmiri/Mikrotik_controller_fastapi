@@ -45,6 +45,7 @@ class Window(QMainWindow):
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.verticalHeader().setDefaultSectionSize(24)
         layout.addWidget(self.table)
+        self.nic.currentIndexChanged.connect(self.invalidate)
         self.resize(1100, 440)
         self.lang.currentIndexChanged.connect(self.translate)
         self.refresh()
@@ -61,6 +62,11 @@ class Window(QMainWindow):
         self.table.setHorizontalHeaderLabels(("MAC Address|IP Address|Identity|RouterOS Version|Board|Platform|Uptime (s)|Last Seen (UTC)"
             if self.en else "نشانی مک|نشانی IP|نام روتر|نسخهٔ RouterOS|برد|پلتفرم|کارکرد (ثانیه)|آخرین مشاهده (UTC)").split("|"))
         self.status()
+
+    def invalidate(self):
+        self.stats={}
+        self.table.setRowCount(0)
+        if hasattr(self,"en"):self.status()
 
     def refresh(self):
         old = self.nic.currentData()
@@ -80,8 +86,12 @@ class Window(QMainWindow):
             self.status()
 
     def start(self):
-        self.table.setRowCount(0)
-        self.stats = {}
+        if self.worker or not self.nic.currentData():return
+        if self.nic.currentData() not in adapters():
+            self.refresh()
+            self.statusBar().showMessage("Adapter changed. Select again." if self.en else "کارت تغییر کرد. دوباره انتخاب کنید.")
+            return
+        self.invalidate()
         self.worker = Scan(self)
         self.worker.nic = self.nic.currentData()
         self.worker.active = not self.passive.isChecked()
@@ -127,16 +137,26 @@ class Window(QMainWindow):
         unit = "routers" if self.en else "روتر"
         self.statusBar().showMessage(f"{title} · {self.table.rowCount()} {unit} · UDP {self.stats.get('received', 0)} · "
                                      + " ".join(self.stats.get("errors", [])))
+        hint=""
+        if any(e.startswith("bind/") for e in self.stats.get("errors",[])):
+            hint="Close other UDP 5678 listeners and retry." if self.en else "برنامهٔ دیگر روی UDP 5678 را ببندید و دوباره امتحان کنید."
+        elif self.stats.get("unscoped"):
+            hint="Missing interface index. Refresh adapters." if self.en else "شناسهٔ کارت دریافت نشد. کارت‌ها را بازخوانی کنید."
+        elif not self.table.rowCount() and self.stats.get("seconds",0)>=10:
+            hint="Check LAN adapter and MNDP permissions." if self.en else "کارت شبکهٔ محلی و مجوز MNDP را بررسی کنید."
+        if hint:self.statusBar().showMessage(self.statusBar().currentMessage()+" · "+hint)
         self.buttons[3].setEnabled(bool(self.stats))
 
     def export(self):
         path, _ = QFileDialog.getSaveFileName(self, self.buttons[3].text(), "diagnostics.json", "JSON (*.json)")
         if path:
             try:
-                with open(path, "w", encoding="utf8") as file:
+                from pathlib import Path
+                if Path(path).suffix.lower()!=".json" or Path(path).name.lower()=="schedule.json":raise OSError
+                with open(path, "x", encoding="utf8") as file:
                     json.dump(dict(self.stats, routers=self.table.rowCount()), file, indent=2)
             except OSError:
-                QMessageBox.warning(self, "JSON", "Write failed" if self.en else "ذخیره نشد")
+                QMessageBox.warning(self, "JSON", "Choose a new JSON filename" if self.en else "نام تازه با پسوند JSON انتخاب کنید")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
-name: Phase 05 HotSpot desktop
+name: HotSpot Manager 2.0.0-rc.1
 on:
   push:
     branches: [v2/native-desktop]
-    paths: ['native/**.py', 'native/requirements.txt', '.github/workflows/native.yml']
+    paths: ['native/**.py', 'native/requirements.txt', 'native/*.nsi', 'native/*.ps1', 'native/*.ico', 'native/version.txt', '.github/workflows/native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,23 +49,28 @@ jobs:
             Select-String -Path tests.txt -Pattern 'FAIL: |ERROR: |Error: |Exception: |File ".+\.py", line|^Ran |^FAILED|^test_' | ForEach-Object { $_.Line } | Select-Object -Last 80 | Set-Content -Encoding utf8 checks.txt
             exit $code
           }
+      - name: Package and exercise installed application
+        run: |
+          New-Item -ItemType Directory release
+          python -m PyInstaller --onedir --windowed --name HotSpotManager --icon hotspot.ico --version-file version.txt --add-data "hotspot.ico:." --add-data "fonts:fonts" --collect-all win32ctypes --collect-all keyring --collect-all tzdata desktop.py *> build.log
+          if ($LASTEXITCODE) { Get-Content build.log -Tail 20 | Set-Content checks.txt; throw 'Freeze failed' }
+          python package_rc.py *> package.log
+          if ($LASTEXITCODE) { Get-Content package.log -Tail 20 | Set-Content checks.txt; throw 'Notices failed' }
+          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $compiler)) { choco install nsis -y --no-progress }
+          & $compiler /INPUTCHARSET UTF8 setup.nsi *> nsis.log
+          if ($LASTEXITCODE) { Get-Content nsis.log -Tail 20 | Set-Content checks.txt; throw 'NSIS failed' }
+          try { ./verify.ps1 } catch { "$_" ; $_.Exception.Message,$_.ScriptStackTrace | Set-Content checks.txt; throw }
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: windows-checks
           path: native/checks.txt
-      - run: python -m PyInstaller --onefile --windowed --name HotSpot-Manager-V2-phase05-x64 --add-data "fonts:fonts" --collect-all win32ctypes --collect-all keyring --collect-all tzdata desktop.py
-      - run: |
-          $exe = Get-Item dist/*.exe
-          $p = Start-Process $exe.FullName -ArgumentList '--smoke' -PassThru -Wait
-          if ($p.ExitCode -ne 0) { throw 'Frozen launch failed' }
-          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($exe.Name)" | Set-Content dist/SHA256SUMS -Encoding ascii
       - uses: actions/upload-artifact@v4
         id: upload
         with:
-          name: hotspot-x64
-          path: native/dist/
+          name: hotspot-rc1-x64
+          path: native/release/
           if-no-files-found: error
   transfer:
     if: always() && github.event.repository.private && github.ref == 'refs/heads/v2/native-desktop' && contains(github.event.head_commit.message, '[ci-result]')
@@ -84,6 +89,11 @@ jobs:
         with:
           name: windows-checks
           path: delivery
+      - uses: actions/download-artifact@v4
+        if: needs.build.result == 'success' && needs.linux.result == 'success'
+        with:
+          name: hotspot-rc1-x64
+          path: delivery
       - name: Report private CI status over SSH
         env:
           URL: ${{ needs.build.outputs.url }}
@@ -91,9 +101,12 @@ jobs:
         run: |
           mkdir -p delivery
           printf '%s\n' "$RESULT" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$URL" > delivery/result.txt
+          if test -f delivery/SHA256SUMS; then
+            (cd delivery && sha256sum -c SHA256SUMS && split -b 40M *Setup.exe chunk- && unlink *Setup.exe)
+          fi
           export GIT_INDEX_FILE="$RUNNER_TEMP/transfer-index"
           git add --sparse -f delivery
           git config user.name github-actions
           git config user.email github-actions[bot]@users.noreply.github.com
           commit=$(git commit-tree "$(git write-tree)" -m "Windows build status $GITHUB_SHA")
-          git push origin "$commit:refs/heads/builds/phase05-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git push origin "$commit:refs/heads/builds/phase06-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
