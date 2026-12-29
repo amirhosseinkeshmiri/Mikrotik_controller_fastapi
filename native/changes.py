@@ -262,7 +262,7 @@ def perform(db, session, token, router, req, confirm):
     legacy_key = encode(
         dict(host=router.host, port=router.port, identity=router.identity)
     )
-    with db:
+    with accounting.WRITE_GATE, db:
         db.execute(
             "UPDATE operations SET outcome='uncertain',error='interrupted',finished=? WHERE outcome='pending'",
             (now(),),
@@ -275,7 +275,7 @@ def perform(db, session, token, router, req, confirm):
         if prior:
             # Reconciliation never submits another command.
             if not target.sessions and target.traffic.total == 0 and target.uptime == 0:
-                with db:
+                with accounting.WRITE_GATE, db:
                     db.execute("BEGIN IMMEDIATE")
                     history = accounting.apply(db, snap, strict=True)
                     db.executemany(
@@ -285,7 +285,7 @@ def perform(db, session, token, router, req, confirm):
                 return Result(
                     "successful", "reconciled", replace(snap, history=history)
                 )
-            with db:
+            with accounting.WRITE_GATE, db:
                 db.execute("BEGIN IMMEDIATE")
                 history = accounting.apply(db, snap, strict=True)
             return Result("uncertain", "blocked", replace(snap, history=history))
@@ -344,7 +344,7 @@ def perform(db, session, token, router, req, confirm):
         requested["comment_changed"] = True
     if clone:
         requested["clone"] = clone
-    with db:
+    with accounting.WRITE_GATE, db:
         db.execute("BEGIN IMMEDIATE")
         accounting.apply(db, snap, strict=True)
         db.execute(
@@ -484,7 +484,7 @@ def perform(db, session, token, router, req, confirm):
         record = find(after.sessions if action == "disconnect" else after.users, uid)
         if action == "add":
             record = next((u for u in after.users if u.name == props["name"]), None)
-    with db:
+    with accounting.WRITE_GATE, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute(
             "UPDATE operations SET outcome=?,error=?,finished=?,observed=?,target=? WHERE id=?",

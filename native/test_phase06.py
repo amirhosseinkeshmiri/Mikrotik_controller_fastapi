@@ -159,3 +159,39 @@ os._exit(37)""",
                 self.assertEqual(s.profiles()[0][-1], "preserve")
             finally:
                 s.db.close()
+
+    def test_settings_and_ingest_share_write_gate(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import accounting
+        from test_phase02 import fixture, parse, Router
+
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            store = Store(base)
+            ready = Event()
+
+            def setting():
+                other = Store(base)
+                try:
+                    ready.set()
+                    start.wait(2)
+                    other.set_language(True)
+                finally:
+                    other.db.close()
+
+            start = Event()
+            with ThreadPoolExecutor(2) as pool:
+                change = pool.submit(setting)
+                self.assertTrue(ready.wait(5))
+                snap = parse(Router("192.0.2.1", 443, "lab", "test"), fixture())
+                with accounting.WRITE_GATE:
+                    start.set()
+                    ingest = pool.submit(accounting.ingest, store.path, snap)
+                    from concurrent.futures import wait
+
+                    self.assertFalse(wait([change, ingest], timeout=0.15).done)
+                    self.assertFalse(ingest.done())
+                change.result(timeout=5)
+                ingest.result(timeout=5)
+            self.assertTrue(store.language())
+            store.db.close()

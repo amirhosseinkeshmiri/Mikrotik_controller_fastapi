@@ -1,6 +1,6 @@
 import json
 from contextlib import closing
-from accounting import SCHEMA, connect
+from accounting import SCHEMA, connect, WRITE_GATE
 import os
 import sqlite3
 import sys
@@ -70,7 +70,7 @@ class Store:
                         raise sqlite3.DatabaseError("Backup integrity")
             if version <= len(MIGRATIONS):
                 self.db.execute("PRAGMA journal_mode=WAL")
-            with self.db:
+            with WRITE_GATE, self.db:
                 self.db.execute("BEGIN IMMEDIATE")
                 version = self.db.execute("PRAGMA user_version").fetchone()[0]
                 if not 0 <= version <= len(MIGRATIONS):
@@ -92,7 +92,7 @@ class Store:
         return int(bool(row and row[0] == "en"))
 
     def set_language(self, en):
-        with self.db:
+        with WRITE_GATE, self.db:
             self.db.execute(
                 "INSERT OR REPLACE INTO settings VALUES ('language',?)",
                 ("en" if en else "fa",),
@@ -104,7 +104,7 @@ class Store:
         ).fetchall()
 
     def save(self, host, port, user):
-        with self.db:
+        with WRITE_GATE, self.db:
             self.db.execute(
                 "INSERT INTO routers VALUES (?,?,?,?,'https') ON CONFLICT(host,port,username,method) DO NOTHING",
                 (uuid.uuid4().hex, host, port, user),

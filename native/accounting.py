@@ -2,6 +2,11 @@
 
 import json
 import sqlite3
+from threading import RLock
+
+# Serialize application commits including SQLite automatic WAL checkpoints.
+# Never hold this lock across router I/O or a confirmation dialog.
+WRITE_GATE = RLock()
 from contextlib import closing
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
@@ -99,7 +104,7 @@ def connect(path):
 
 
 def ingest(path, snapshot, stop=None):
-    with closing(connect(path)) as db, db:
+    with WRITE_GATE, closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         try:
             result = apply(db, snapshot)

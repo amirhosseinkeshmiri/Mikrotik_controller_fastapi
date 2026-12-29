@@ -21,8 +21,24 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libgl1
       - run: python -m pip install -r native/requirements.txt trustme==1.2.1
       - working-directory: native
-        run: python -m unittest -v
+        run: |
+          python -m unittest -v
+          python - <<'PYTHON'
+          from pathlib import Path
+          from storage import Store
+          import archive
+          store=Store(Path("ci-db"))
+          store.save("example.invalid",443,"portability")
+          archive.backup(store.path,Path("portability.hsm"),"ci-fixture")
+          store.db.close()
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portability
+          path: native/portability.hsm
+          retention-days: 1
   build:
+    needs: linux
     if: github.event.repository.private
     runs-on: windows-2025
     timeout-minutes: 15
@@ -41,6 +57,10 @@ jobs:
           python-version: '3.14'
           architecture: x64
       - run: python -m pip install -r requirements.txt pyinstaller==6.22.3 trustme==1.2.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: portability
+          path: native
       - name: Windows regression tests
         run: |
           python -X utf8 -u -m unittest -v 2>&1 | Tee-Object -FilePath tests.txt
@@ -57,6 +77,10 @@ jobs:
           New-Item -ItemType Directory release
           python -m PyInstaller --onedir --windowed --name HotSpotManager --icon hotspot.ico --version-file version.txt --add-data "hotspot.ico:." --add-data "fonts:fonts" --collect-all win32ctypes --collect-all keyring --collect-all tzdata desktop.py *> build.log
           if ($LASTEXITCODE) { Get-Content build.log -Tail 20 | Set-Content checks.txt; throw 'Freeze failed' }
+          python sqlite_runtime.py *> sqlite.log
+          if ($LASTEXITCODE) { Get-Content sqlite.log -Tail 18 | Set-Content checks.txt; throw 'SQLite verification failed' }
+          python -c "import ctypes, pathlib; lib=ctypes.WinDLL(str(pathlib.Path('dist/HotSpotManager/_internal/sqlite3.dll').resolve())); exec(open('check_portability.py').read())" *> portable.log
+          if ($LASTEXITCODE) { Get-Content portable.log -Tail 18 | Set-Content checks.txt; throw 'Portability test failed' }
           python package_rc.py *> package.log
           if ($LASTEXITCODE) { Get-Content package.log -Tail 20 | Set-Content checks.txt; throw 'Notices failed' }
           $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"

@@ -235,7 +235,7 @@ class Desktop(QMainWindow):
 
     def account_settings(self):
         from zoneinfo import available_timezones
-        from accounting import zone_name
+        from accounting import zone_name, WRITE_GATE
 
         if self.manager.busy:
             return
@@ -270,7 +270,7 @@ class Desktop(QMainWindow):
         if dialog.exec():
             persian = calendar.currentIndex() == 0
             try:
-                with self.store.db:
+                with WRITE_GATE, self.store.db:
                     self.store.db.executemany(
                         "INSERT OR REPLACE INTO settings VALUES(?,?)",
                         [
@@ -484,6 +484,9 @@ if __name__ == "__main__":
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("hotspot.ico"))))
     font(app)
     if "--smoke" in sys.argv:
+        if sys.platform=="win32" and getattr(sys,"frozen",False):
+            import sqlite3
+            if sqlite3.sqlite_version_info < (3,51,3):sys.exit(4)
         from accounting import periods
         from datetime import datetime, timezone
 

@@ -14,7 +14,9 @@ with (dest / "THIRD-PARTY.txt").open("w", encoding="utf8") as out:
         "Qt, PySide6 and Shiboken are dynamically linked under LGPLv3. Replacement and reverse engineering for debugging modifications are permitted. See GPL-3 and LGPL-3. Corresponding sources by version: https://download.qt.io/official_releases/qt/ and https://download.qt.io/official_releases/QtForPython/ . Vazirmatn: OFL.txt. SQLite public domain. Build environment inventory includes build tools.",
         sys.version,
         ssl.OPENSSL_VERSION,
-        sqlite3.sqlite_version,
+        "Build Python SQLite "
+        + sqlite3.sqlite_version
+        + " | Packaged SQLite 3.55.0 (https://sqlite.org/2026/sqlite-dll-win-x64-3550000.zip)",
         file=out,
     )
     for d in md.distributions():
