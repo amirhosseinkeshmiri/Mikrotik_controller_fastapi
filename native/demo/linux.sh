@@ -66,7 +66,7 @@ Maintainer: HotSpot Manager <amirhosseinkeshmiri@users.noreply.github.com>
 Depends: libc6 (>= 2.39), libgl1, libegl1, libx11-6, libx11-xcb1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libfontconfig1, libglib2.0-0t64, ca-certificates
 Recommends: gnome-keyring
 Description: MikroTik HotSpot Manager 2.0.0-rc.2
- Native HotSpot desktop and local accounting. Private testing channel.
+ Native HotSpot desktop and local accounting. Demo testing channel.
 CONTROL
 dpkg-deb --root-owner-group -Zxz -z4 --build deb "../release/$base-amd64.deb"
 QT_QPA_PLATFORM=offscreen "$img" --appimage-extract-and-run --smoke

@@ -1,4 +1,4 @@
-"""Private Demo promotion. Only the demo ref and its own prerelease may change."""
+"""Demo promotion. Only the demo ref and its own prerelease may change."""
 
 import hashlib, json, os, subprocess, http.client
 from pathlib import Path
@@ -102,9 +102,15 @@ names = {
 } | {"SHA256SUMS"}
 assert {p.name for p in src.iterdir()} == names
 assert (
-    api()["private"] and api("/git/ref/heads/v2/native-desktop")["object"]["sha"] == sha
+    api("/git/ref/heads/v2/native-desktop")["object"]["sha"] == sha
 )
 oldtag = tag()
+if not api()["private"]:
+    # One approved public rc.2 update of the existing rc.1 prerelease.
+    assert oldtag and oldtag["sha"] == "1aa41ea1b4d681c093bfac152752279d74754845"
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    assert event["before"] == "69abac3b4d11734785421d7bc711443bcc74ea66"
+    assert "[public-rc2]" in event["head_commit"]["message"]
 found = [
     r
     for page in releases()

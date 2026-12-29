@@ -1,4 +1,4 @@
-name: Private Demo
+name: Demo
 on:
   workflow_dispatch:
   push:
@@ -10,7 +10,10 @@ permissions:
   contents: read
 jobs:
   guard:
-    if: github.event.repository.private && github.ref == 'refs/heads/v2/native-desktop' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[publish-demo]'))
+    if: >-
+      github.repository == 'amirhosseinkeshmiri/Mikrotik_controller_fastapi' &&
+      (github.event.repository.private || (github.event.before == '69abac3b4d11734785421d7bc711443bcc74ea66' && contains(github.event.head_commit.message, '[public-rc2]'))) &&
+      github.ref == 'refs/heads/v2/native-desktop' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[publish-demo]'))
     runs-on: ubuntu-24.04
     steps:
       - name: Inspect existing release and tag
@@ -21,7 +24,6 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="demo" or .name=="Demo") | {name,tag_name,draft,prerelease}'
   linux:
     needs: guard
-    if: github.event.repository.private
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -52,7 +54,6 @@ jobs:
           retention-days: 1
   build:
     needs: linux
-    if: github.event.repository.private
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:

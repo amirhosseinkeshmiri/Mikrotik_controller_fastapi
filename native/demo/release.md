@@ -2,7 +2,7 @@
 
 Build / کامیت ساخت — `@SHA@`
 
-**فارسی** — نسخهٔ خصوصی برای آزمون با روتر واقعی. دروازهٔ A گذشت. دروازهٔ B، مقایسه با WinBox، شمارنده‌ها، سهمیه، سرعت، بازنشانی و پذیرش فیزیکی هنوز تأیید نشده‌اند. برای محیط تولید تأیید نشده است.
+**فارسی** — پیش‌نسخهٔ عمومی برای آزمون با روتر واقعی. دروازهٔ A گذشت. دروازهٔ B، مقایسه با WinBox، شمارنده‌ها، سهمیه، سرعت، بازنشانی و پذیرش فیزیکی هنوز تأیید نشده‌اند. برای محیط تولید تأیید نشده است.
 
 - پیش از به‌روزرسانی، پشتیبان رمزدار بگیرید و برنامه را ببندید. نسخهٔ قبلی و Demo از همان داده و تنظیمات استفاده می‌کنند. نسخه‌های خودکار و ایمنی بدون رمز هستند.
 - ویندوز x64، آزمون‌شده روی اجراکنندهٔ Windows Server 2025. فایل Setup را با حساب معمولی اجرا کنید. بسته امضای تجاری ندارد. ممکن است SmartScreen هشدار دهد. حفاظت سیستم را غیرفعال نکنید.
@@ -10,7 +10,7 @@ Build / کامیت ساخت — `@SHA@`
 - برای ذخیرهٔ امن رمز، سرویس Secret Service مانند GNOME Keyring بازشده در نشست D-Bus لازم است. در نبود خزانه، رمز را هنگام اتصال وارد کنید. رمز در فایل متنی ذخیره نمی‌شود. API-SSL و HTTPS REST گواهی معتبر می‌خواهند. API ساده بدون رمزنگاری و فقط با تأیید شماست. کپی پروفایل و بازنشانی در API تأیید نشده و غیرفعال است. کشف فیزیکی لینوکس موفق بود. اتصال و کشف ویندوز هنوز نیاز به آزمون دارند.
 - پیش از اجرا هش فایل خود را با سطر مربوط در SHA256SUMS مطابقت دهید. فرمان‌های زیر را در پوشهٔ دریافت اجرا کنید.
 
-**English** — Private real-router testing channel. Gate A passed. Gate B is pending physical discovery, traffic timing, quota, profile-copy, reset and portability checks. Not approved for production. Back up first and close the app. Existing V2 data and settings are reused. Automatic and safety copies are unencrypted.
+**English** — Public prerelease for real-router testing channel. Gate A passed. Gate B is pending physical discovery, traffic timing, quota, profile-copy, reset and portability checks. Not approved for production. Back up first and close the app. Existing V2 data and settings are reused. Automatic and safety copies are unencrypted.
 
 Windows x64 (tested on Windows Server 2025 runner): run Setup as the current user. Unsigned installer, SmartScreen may warn. Keep protections enabled. Linux x86-64: tested baseline Ubuntu 24.04, glibc 2.39, X11/XWayland. Debian and other distributions have not been independently tested. Use either package. Install DEB with apt and launch from the desktop as a normal user. AppImage can use FUSE 2 or extract-and-run. Saved passwords require an unlocked Secret Service provider on the session D-Bus. Enter credentials manually if unavailable. No plaintext fallback. RouterOS 7 API-SSL and HTTPS REST require verified TLS. Plain API exposes credentials and requires confirmation. API profile copying and reset are disabled pending verification. Linux physical discovery succeeded. Windows discovery and management still need field tests.
 
