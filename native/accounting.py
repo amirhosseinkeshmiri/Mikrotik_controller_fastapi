@@ -85,7 +85,8 @@ def decimal(n):
 
 
 def identity(router):
-    if router.ledger:return router.ledger
+    if router.ledger:
+        return router.ledger
     if not router.fingerprint:
         raise ValueError("No verified connection identity")
     return sha256(
@@ -245,6 +246,7 @@ def apply(db, snap, strict=False):
             != (approved.get("name", name), approved.get("server", server))
         ):
             db.execute("UPDATE accounts SET closed=? WHERE id=?", (at, account))
+            db.execute("DELETE FROM settings WHERE key=?", (f"live:{account}",))
             del current[key]
     keys = periods(snap.observed, zone)
     buckets = {}
@@ -312,6 +314,103 @@ class ClockError(ValueError):
     pass
 
 
+def reconcile(db, account, user, epoch, at, delta, boundary, resumed):
+    """Match per-direction increments, never sums of two lifetime readings.
+
+    A positive balance is already booked session traffic awaiting settlement.
+    A negative one is an account advance while the same sessions are open.
+    """
+    key = f"live:{account}"
+    record = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    state = json.loads(record[0]) if record and not boundary else {}
+    if state.get("epoch") != epoch:
+        state = {}
+    old = state.get("sessions", {})
+    current = {}
+    growth = [0, 0]
+    balance = state.get("balance", [0, 0])
+    skipped = state.get("excluded", [0, 0])
+    uncertain = user.status.name == "UNKNOWN"
+    elapsed = (
+        (
+            datetime.fromisoformat(at) - datetime.fromisoformat(state["at"])
+        ).total_seconds()
+        if state
+        else 0
+    )
+    known = False
+    for s in user.sessions:
+        sid = sha256(json.dumps([s.id, s.server, s.mac, s.ip]).encode()).hexdigest()
+        pair = [s.traffic.download, s.traffic.upload]
+        prev = old.get(sid)
+        if any(decimal(n) is None for n in pair):
+            uncertain = True
+            if prev:
+                current[sid] = prev
+            continue
+        if prev and (
+            any(x < y for x, y in zip(pair, prev[:2]))
+            or (s.uptime is not None and prev[2] is not None and s.uptime < prev[2])
+        ):
+            prev = None
+            uncertain = True
+        if prev:
+            base = prev[:2]
+            initial = prev[3:]
+            known = True
+        elif (
+            state
+            and not resumed
+            and not uncertain
+            and s.uptime is not None
+            and s.uptime <= elapsed
+        ):
+            base = initial = [0, 0]
+            known = True
+        else:
+            base = initial = pair
+            uncertain = True
+        current[sid] = [*pair, s.uptime, *initial]
+        for i in range(2):
+            growth[i] += pair[i] - base[i]
+    for sid in old.keys() - current.keys():
+        for i in range(2):
+            skipped[i] += old[sid][3 + i]
+    result = []
+    for i, inc in enumerate(delta):
+        raw = inc or 0
+        # A terminated session may post its pre-monitoring prefix as well.
+        # Only withhold excess beyond the already measured live increments.
+        exclude = min(skipped[i], max(0, raw - max(0, balance[i]) - growth[i]))
+        skipped[i] -= exclude
+        raw -= exclude
+        uncertain |= bool(exclude)
+        extra = max(0, raw - max(balance[i], 0), growth[i] + min(balance[i], 0))
+        result.append(extra)
+        balance[i] += growth[i] - raw
+        if not current or old.keys().isdisjoint(current):
+            balance[i] = max(0, balance[i])
+    payload = dict(
+        epoch=epoch, at=at, sessions=current, balance=balance, excluded=skipped
+    )
+    db.execute(
+        "INSERT OR REPLACE INTO settings VALUES(?,?)", (key, json.dumps(payload))
+    )
+    if boundary or not state and delta[0] is None:
+        return delta, False
+    if delta[0] is None and (not known or not any(result)):
+        return delta, uncertain
+    if (
+        uncertain
+        and not any(result)
+        and not known
+        and state
+        and (user.sessions or user.status.name == "UNKNOWN")
+    ):
+        return (None, None), True
+    return tuple(result), uncertain or any(x > 0 for x in balance)
+
+
 def observe(db, account, u, at, zone, keys, boundary, resumed, buckets):
     row = db.execute(
         """SELECT c.epoch,c.valid,c.latest,c.zone,o.at,o.down,o.up,o.uptime FROM checkpoints c
@@ -353,11 +452,26 @@ def observe(db, account, u, at, zone, keys, boundary, resumed, buckets):
         delta = (int(a) - int(down), int(b) - int(up))
         if not matched[0] and quality == "measured":
             quality = "spanning"
+    delta, uncertain = reconcile(db, account, u, epoch, at, delta, boundary, resumed)
+    if uncertain and quality == "measured":
+        quality = "gap"
+    first = valid
+    if not complete and delta[0] is not None:
+        first = latest
+        start = datetime.fromisoformat(
+            db.execute("SELECT at FROM observations WHERE id=?", (latest,)).fetchone()[
+                0
+            ]
+        )
+        if zone == prevzone:
+            matched = tuple(
+                k if k == old else None for k, old in zip(keys, periods(start, zone))
+            )
     obs = db.execute(
         """INSERT INTO observations(account,epoch,at,down,up,uptime,quality) VALUES(?,?,?,?,?,?,?)""",
         (account, epoch, at, a, b, run, quality),
     ).lastrowid
-    if valid and (complete or boundary):
+    if first and (complete or boundary or delta[0] is not None):
         key = (zone, *(k or "" for k in matched))
         if key not in buckets:
             db.execute(
@@ -372,7 +486,7 @@ def observe(db, account, u, at, zone, keys, boundary, resumed, buckets):
             "INSERT INTO intervals(last,first,down,up,quality,zone,bucket) VALUES(?,?,?,?,?,'',?)",
             (
                 obs,
-                valid,
+                first,
                 *[str(x) if x is not None else None for x in delta],
                 quality,
                 buckets[key],

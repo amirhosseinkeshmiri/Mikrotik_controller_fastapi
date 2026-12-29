@@ -118,6 +118,8 @@ class Monitor(QObject):
             self.failures = 0
             self.account_error = task.account_error
             self.last = task.result
+            if not self.account_error:
+                self.window.reports.committed()
             for view in self.views:
                 view.render(self.last)
         self.report()

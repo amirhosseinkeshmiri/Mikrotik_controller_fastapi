@@ -50,16 +50,18 @@ class Users(QWidget):
             a.setEnabled(False)
         self.search = QLineEdit()
         self.status = QComboBox()
-        self.bar.addSeparator()
+        self.bar.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.filters = QToolBar()
+        layout.addWidget(self.filters)
         self.columns = QPushButton()
         self.columns.clicked.connect(self.choose_columns)
-        self.bar.addWidget(self.columns)
+        self.filters.addWidget(self.columns)
         self.summary = QLabel()
         layout.addWidget(self.summary)
         for i, a in enumerate(self.actions_list):
             a.setVisible(not sessions or i in (5, 8))
-        self.bar.addWidget(self.search)
-        self.status_action = self.bar.addWidget(self.status)
+        self.filters.addWidget(self.search)
+        self.status_action = self.filters.addWidget(self.status)
         self.status_action.setVisible(not sessions)
         self.table = QTableView()
         self.table.setSelectionBehavior(QTableView.SelectRows)
@@ -81,13 +83,22 @@ class Users(QWidget):
         if not sessions:
             for i in range(self.model.columnCount()):
                 self.table.setColumnHidden(i,i not in (0,1,2,3,6,7,8,19))
-            self.table.doubleClicked.connect(self.details)
+            self.table.doubleClicked.connect(self.edit_selected)
         self.table.horizontalHeader().setSectionsMovable(True)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.menu)
         layout.addWidget(self.table)
         self.search.textChanged.connect(self.apply)
         self.status.currentIndexChanged.connect(self.apply)
+
+    def edit_selected(self, index):
+        from PySide6.QtCore import QItemSelectionModel
+        self.table.selectionModel().setCurrentIndex(index, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+        if self.actions_list[1].isEnabled():
+            self.actions_list[1].trigger()
+        else:
+            from PySide6.QtWidgets import QToolTip
+            QToolTip.showText(self.table.mapToGlobal(self.table.visualRect(index).center()), self.actions_list[1].toolTip())
 
     def apply(self):
         self.proxy.search = self.search.text().casefold()
@@ -99,7 +110,11 @@ class Users(QWidget):
         index = self.table.indexAt(pos)
         if index.isValid():
             self.table.setCurrentIndex(index)
+        else:
+            self.table.clearSelection()
         menu.addActions(self.actions_list)
+        if index.isValid() and not self.sessions:
+            menu.addAction("Details" if self.en else "جزئیات", lambda: self.details(index))
         menu.exec(self.table.viewport().mapToGlobal(pos))
         menu.deleteLater()
 
@@ -164,9 +179,9 @@ class Users(QWidget):
                 + size(history.baseline)
             )
         lines.append(
-            "Only observed account deltas are included. Cross-day bytes are not assigned to a day. Missing usage is unknown."
+            "Account and live session changes are reconciled. Cross-day bytes are not assigned to a day. Missing usage is unknown."
             if self.en
-            else "فقط اختلاف شمارندهٔ حساب ثبت شده است. مصرف بین چند روز به روز خاصی نسبت داده نمی‌شود. مصرف در بازه‌های نامعلوم قابل تعیین نیست."
+            else "تغییرات حساب و نشست تطبیق داده می‌شوند. مصرف بین چند روز به روز خاصی نسبت داده نمی‌شود. مصرف در بازه‌های نامعلوم قابل تعیین نیست."
         )
         lines.append("Active sessions" if self.en else "نشست‌های فعال")
         for session in u.sessions:
@@ -281,9 +296,9 @@ class Users(QWidget):
         self.en = en
         self.columns.setText("Columns" if en else "ستون‌ها")
         headers = (
-            "Username|Profile|Online status|Access status|IP address|MAC address|Download|Upload|Total|Traffic limit|Remaining traffic|Usage %|Speed limit|Session duration|Observed (UTC)|Server|Recorded today|Gregorian month|Persian month|Recorded total|Unallocated to day|Accounting observation|Coverage"
+            "Username|Profile|Online status|Access status|IP address|MAC address|Router download|Router upload|Router total|Traffic limit|Remaining traffic|Usage %|Speed limit|Session duration|Observed (UTC)|Server|Recorded today|Gregorian month|Persian month|Recorded total|Unallocated to day|Accounting observation|Coverage"
             if en
-            else "نام کاربری|پروفایل|وضعیت اتصال|وضعیت دسترسی|نشانی IP|نشانی MAC|دانلود|آپلود|مجموع|سقف ترافیک|ترافیک باقی‌مانده|درصد مصرف|سقف سرعت|مدت نشست|زمان مشاهده (UTC)|سرور|ثبت‌شده امروز|ماه میلادی|ماه شمسی|کل ثبت‌شده|بدون انتساب روزانه|مشاهدهٔ حسابداری|پوشش"
+            else "نام کاربری|پروفایل|وضعیت اتصال|وضعیت دسترسی|نشانی IP|نشانی MAC|دانلود روتر|آپلود روتر|مجموع روتر|سقف ترافیک|ترافیک باقی‌مانده|درصد مصرف|سقف سرعت|مدت نشست|زمان مشاهده (UTC)|سرور|ثبت‌شده امروز|ماه میلادی|ماه شمسی|کل ثبت‌شده|بدون انتساب روزانه|مشاهدهٔ حسابداری|پوشش"
         )
         self.model.setHorizontalHeaderLabels(
             session_headers(en) if self.sessions else headers.split("|")
@@ -306,9 +321,9 @@ class Users(QWidget):
 
     def translate_actions(self,en):
         labels = (
-            "Add|Edit|Delete|Enable|Disable|Disconnect session|Reset usage|Disable + disconnect|Refresh"
+            "Add user|Edit user|Delete|Enable|Disable|Disconnect session|Reset usage|Disable + disconnect|Refresh"
             if en
-            else "افزودن|ویرایش|حذف|فعال‌سازی|غیرفعال‌سازی|قطع نشست|صفر کردن مصرف|غیرفعال‌سازی و قطع|بازخوانی"
+            else "افزودن کاربر|ویرایش کاربر|حذف|فعال‌سازی|غیرفعال‌سازی|قطع نشست|صفر کردن مصرف|غیرفعال‌سازی و قطع|بازخوانی"
         )
         for a, label in zip(self.actions_list, labels.split("|")):
             a.setText(label)

@@ -152,7 +152,7 @@ class Editor(QDialog):
                         key
                     ]
                 )
-                w.setCurrentIndex(w.findData(preferred))
+                w.setCurrentIndex(max(0, w.findData(preferred)))
             else:
                 w = QLineEdit()
                 if value is not None:
@@ -348,6 +348,31 @@ class Manager(QObject):
                         enabled = u.access != Access.DISABLED
                     if i == 5:
                         enabled = bool(u.sessions)
+                reason = a.text()
+                if not enabled:
+                    if self.busy or m.task:
+                        reason = (
+                            "Wait for refresh or operation"
+                            if w.en
+                            else "تا پایان دریافت یا عملیات صبر کنید"
+                        )
+                    elif not ready:
+                        reason = (
+                            "Connect and refresh successfully first"
+                            if w.en
+                            else "ابتدا اتصال و دریافت موفق لازم است"
+                        )
+                    elif not u:
+                        reason = "Select one row" if w.en else "یک ردیف انتخاب کنید"
+                    elif i == 5:
+                        reason = "No matched session" if w.en else "نشست مرتبط یافت نشد"
+                    else:
+                        reason = (
+                            "Already in this state"
+                            if w.en
+                            else "حساب در همین وضعیت است"
+                        )
+                a.setToolTip(reason)
                 if i == 6 and getattr(w.session, "native_api", False) is True:
                     enabled = False
                     a.setToolTip(
@@ -521,6 +546,7 @@ class Manager(QObject):
                 m.account_error = None
                 m.last = result.snapshot
                 m.error = None
+                w.reports.committed()
                 for v in m.views:
                     v.render(m.last)
             elif result.outcome != "cancelled":

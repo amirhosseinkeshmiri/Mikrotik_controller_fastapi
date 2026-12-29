@@ -12,7 +12,7 @@ jobs:
   guard:
     if: >-
       github.repository == 'amirhosseinkeshmiri/Mikrotik_controller_fastapi' &&
-      (github.event.repository.private || (github.event.before == '69abac3b4d11734785421d7bc711443bcc74ea66' && contains(github.event.head_commit.message, '[public-rc2]'))) &&
+      (github.event.repository.private || (github.event.before == '8055572fd54a0c17170a6f40cdc611fc9d1c8bf9' && contains(github.event.head_commit.message, '[public-rc3]'))) &&
       github.ref == 'refs/heads/v2/native-desktop' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[publish-demo]'))
     runs-on: ubuntu-24.04
     steps:
@@ -171,7 +171,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd ready
-          mv MikroTik-HotSpot-Manager-2.0.0-rc.2-x64-Setup.exe MikroTik-HotSpot-Manager-Demo-Windows-x64-Setup.exe
+          mv MikroTik-HotSpot-Manager-2.0.0-rc.3-x64-Setup.exe MikroTik-HotSpot-Manager-Demo-Windows-x64-Setup.exe
           sha256sum MikroTik-* > SHA256SUMS
           sha256sum -c SHA256SUMS
           cd ..

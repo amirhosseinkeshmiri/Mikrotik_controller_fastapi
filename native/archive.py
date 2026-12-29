@@ -62,7 +62,7 @@ def schema(db):
     ).fetchall()
 
 
-def validate(file):
+def validate(file, *, recovering=False):
     require(file.is_file() and 0 < file.stat().st_size <= MAX)
     with closing(sqlite3.connect(":memory:")) as ref:
         for step in MIGRATIONS:
@@ -93,6 +93,11 @@ def validate(file):
         require(
             not db.execute(
                 "SELECT 1 FROM settings WHERE key NOT IN ('language','calendar','accounting_zone')"
+                + (
+                    " AND key NOT IN (SELECT 'live:' || id FROM accounts)"
+                    if recovering
+                    else ""
+                )
             ).fetchone()
         )
         require(
@@ -364,7 +369,7 @@ def recover(path):
     old = rollback_file(path)
     if old.exists():
         require(not old.is_symlink())
-        validate(old)
+        validate(old, recovering=True)
         for suffix in ("-wal", "-shm", "-journal"):
             Path(str(path) + suffix).unlink(missing_ok=True)
         os.replace(old, path)

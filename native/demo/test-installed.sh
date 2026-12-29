@@ -18,7 +18,7 @@ openbox > /dev/null 2>&1 &
 sleep 1
 hotspot-manager-v2 &
 pid=$!
-window=$(timeout 30 xdotool search --sync --onlyvisible --name '2\.0\.0-rc\.2' |head -1)
+window=$(timeout 30 xdotool search --sync --onlyvisible --name '2\.0\.0-rc\.3' |head -1)
 test -n "$window"
 xdotool windowactivate --sync "$window"
 xdotool key alt+F4

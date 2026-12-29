@@ -15,15 +15,15 @@ function Test-Launch($mode) {
     Start-Sleep -Milliseconds 250
     $app.Refresh()
     if ($app.HasExited) {throw 'Early exit'}
-    if ($app.MainWindowTitle -like '*2.0.0-rc.2*') {break}
+    if ($app.MainWindowTitle -like '*2.0.0-rc.3*') {break}
   }
-  if ($app.MainWindowTitle -notlike '*2.0.0-rc.2*') {throw 'Missing main window'}
+  if ($app.MainWindowTitle -notlike '*2.0.0-rc.3*') {throw 'Missing main window'}
   if (!$app.CloseMainWindow() -or !$app.WaitForExit(20000) -or $app.ExitCode -ne 0) {throw 'Close failed'}
   python verify_rc.py $mode
   if ($LASTEXITCODE) {throw 'Data check failed'}
 }
 Run-Checked $installer '/S'
-if ((Get-Item $exe).VersionInfo.ProductVersion -ne '2.0.0-rc.2') {throw 'ProductVersion'}
+if ((Get-Item $exe).VersionInfo.ProductVersion -ne '2.0.0-rc.3') {throw 'ProductVersion'}
 if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\MikroTik HotSpot Manager.lnk")) {throw 'Missing shortcut'}
 Run-Checked $exe '--smoke'
 Test-Launch clean

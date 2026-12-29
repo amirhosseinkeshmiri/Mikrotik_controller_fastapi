@@ -126,6 +126,9 @@ class Page(QWidget):
             self.fail()
         finally:
             job.deleteLater()
+            if self.w.reports.pending_refresh and not self.w.worker:
+                self.w.reports.pending_refresh = False
+                QTimer.singleShot(0, self.w.reports.committed)
 
 
 def options(combo, names):
@@ -155,16 +158,28 @@ class Model(QAbstractTableModel):
     def headerData(self, i, orientation, role):
         if role == Qt.DisplayRole and orientation == Qt.Horizontal:
             return self.page.t(
-                "روتر|کاربر|شناسه|دریافت B|ارسال B|جمع B|نامنتسب B|پوشش|آخرین معتبر UTC",
-                "Router|User|ID|Down B|Up B|Total B|Excluded B|Coverage|Last valid UTC",
+                "روتر|کاربر|شناسه|دانلود|آپلود|جمع|نامنتسب|پوشش|آخرین مشاهدهٔ محلی",
+                "Router|User|ID|Download|Upload|Total|Excluded|Coverage|Last local observation",
             ).split("|")[i]
 
     def data(self, index, role):
+        if role == Qt.ToolTipRole and index.isValid():
+            value = getattr(self.rows[index.row()], self.keys[index.column()])
+            return str(value) if value is not None else "—"
         if role != Qt.DisplayRole or not index.isValid():
             return
         r = self.rows[index.row()]
         k = self.keys[index.column()]
         v = getattr(r, k)
+        if k in ("down", "up", "total", "overlap"):
+            return size(v)
+        if k == "last":
+            if not v:
+                return "—"
+            dt = datetime.fromisoformat(v).astimezone(ZoneInfo(r.zone))
+            return rp.label(dt.date(), r.calendar == "Jalali") + dt.strftime(
+                " %H:%M:%S"
+            )
         if k == "user" and r.closed:
             return v + self.page.t(" (بسته)", " (closed)")
         if k == "quality":
@@ -232,12 +247,15 @@ class Reports(Page):
         self.table.setModel(self.model)
         self.table.setSortingEnabled(True)
         self.table.setAlternatingRowColors(True)
-        self.table.setColumnWidth(8, 270)
+        self.table.setColumnWidth(8, 210)
+        for column in (3, 4, 5, 6):
+            self.table.setColumnWidth(column, 112)
         self.layout_box.addWidget(self.table)
         self.line(self.note)
         self.accounts = []
         self.rows = []
         self.zone = "UTC"
+        self.pending_refresh = False
         self.cal.setCurrentIndex(-1)
         self.cal.currentIndexChanged.connect(self.today)
         self.router.currentIndexChanged.connect(self.users)
@@ -279,17 +297,34 @@ class Reports(Page):
         self.clear()
 
     def refresh(self):
+        if self.w.worker:
+            self.pending_refresh = True
+            return
         self.start(lambda: rp.choices(self.path), self.loaded)
 
+    def committed(self):
+        if self.w.monitor.auto.isChecked() and self.w.pages.currentWidget() is self:
+            if self.w.worker:
+                self.pending_refresh = True
+            elif self.router.count():
+                self.run()
+            else:
+                self.refresh()
+
     def loaded(self, result):
+        initialized = bool(self.router.count())
+        previous = self.router.currentData(), self.user.currentData()
         self.zone, devices, self.accounts = result
         self.router.clear()
         self.router.addItem(self.t("همه روترها", "All routers"))
         for i, name in devices:
             self.router.addItem(f"{name} #{i}", i)
+        self.router.setCurrentIndex(max(0, self.router.findData(previous[0])))
         self.users()
-        self.cal.setCurrentIndex(int(not self.w.users.persian))
-        self.today()
+        self.user.setCurrentIndex(max(0, self.user.findData(previous[1])))
+        if not initialized:
+            self.cal.setCurrentIndex(int(not self.w.users.persian))
+            self.today()
         self.run()
 
     def users(self):
@@ -332,13 +367,27 @@ class Reports(Page):
 
     def filter(self):
         q = self.search.text().casefold()
+        bars = self.table.verticalScrollBar(), self.table.horizontalScrollBar()
+        positions = [bar.value() for bar in bars]
+        selected = self.table.currentIndex()
+        uid = self.model.rows[selected.row()].account if selected.isValid() else None
         self.model.rows = [
             r for r in self.rows if q in (r.router + " " + r.user).casefold()
         ]
         self.model.sort(*self.model.order)
+        if uid is not None:
+            for i, row in enumerate(self.model.rows):
+                if row.account == uid:
+                    self.table.setCurrentIndex(self.model.index(i, selected.column()))
+                    break
+        for bar, pos in zip(bars, positions):
+            bar.setValue(pos)
         d, u, total, x = rp.totals(self.model.rows)
         self.summary.setText(
-            f"↓ {size(d)}   ↑ {size(u)}   Σ {size(total)}   ± {size(x)}"
+            self.t(
+                f"دانلود {size(d)}   آپلود {size(u)}   جمع {size(total)}   نامنتسب {size(x)}",
+                f"Download {size(d)}   Upload {size(u)}   Total {size(total)}   Excluded {size(x)}",
+            )
         )
         self.chart.setVisible(bool(total))
         if total:

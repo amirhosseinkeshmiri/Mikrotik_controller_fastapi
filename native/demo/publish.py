@@ -101,16 +101,14 @@ names = {
     for x in ("Windows-x64-Setup.exe", "Linux-x64.AppImage", "Linux-amd64.deb")
 } | {"SHA256SUMS"}
 assert {p.name for p in src.iterdir()} == names
-assert (
-    api("/git/ref/heads/v2/native-desktop")["object"]["sha"] == sha
-)
+assert api("/git/ref/heads/v2/native-desktop")["object"]["sha"] == sha
 oldtag = tag()
 if not api()["private"]:
-    # One approved public rc.2 update of the existing rc.1 prerelease.
-    assert oldtag and oldtag["sha"] == "1aa41ea1b4d681c093bfac152752279d74754845"
+    # One approved public rc.3 update of the existing rc.2 prerelease.
+    assert oldtag and oldtag["sha"] == "8055572fd54a0c17170a6f40cdc611fc9d1c8bf9"
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    assert event["before"] == "69abac3b4d11734785421d7bc711443bcc74ea66"
-    assert "[public-rc2]" in event["head_commit"]["message"]
+    assert event["before"] == "8055572fd54a0c17170a6f40cdc611fc9d1c8bf9"
+    assert "[public-rc3]" in event["head_commit"]["message"]
 found = [
     r
     for page in releases()
