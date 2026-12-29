@@ -1,0 +1,3 @@
+guard=success base=success windows=success linux=success publish=success
+1aa41ea1b4d681c093bfac152752279d74754845
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/actions/runs/52465967309

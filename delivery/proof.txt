@@ -1,0 +1,6 @@
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/releases/tag/demo
+1aa41ea1b4d681c093bfac152752279d74754845
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/releases/download/demo/MikroTik-HotSpot-Manager-Demo-Linux-amd64.deb
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/releases/download/demo/MikroTik-HotSpot-Manager-Demo-Linux-x64.AppImage
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/releases/download/demo/MikroTik-HotSpot-Manager-Demo-Windows-x64-Setup.exe
+https://github.com/amirhosseinkeshmiri/Mikrotik_controller_fastapi/releases/download/demo/SHA256SUMS
